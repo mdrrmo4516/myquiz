@@ -1,0 +1,1056 @@
+     1→---
+     2→Task ID: README-RESEARCH
+     3→Agent: general-purpose
+     4→Task: Research quiz app facts for README update
+     5→
+     6→Work Log:
+     7→- Read /home/z/my-project/src/app/api/seed/route.ts (seed data + point map + image/oral rounds)
+     8→- Read /home/z/my-project/prisma/schema.prisma (Question / Participant / CompetitionState models)
+     9→- Read /home/z/my-project/src/lib/state-store.ts (all action handlers, timer logic, crash recovery)
+    10→- Read /home/z/my-project/src/lib/types.ts (SchoolGroup, groupBySchool, AppSettings, DEFAULT_SETTINGS, SCORING_MATRIX)
+    11→- Read /home/z/my-project/src/components/quiz/ModeSelect.tsx (4 roles)
+    12→- Read /home/z/my-project/src/components/quiz/HostPanel.tsx (rounds, timer options, controls)
+    13→- Read /home/z/my-project/src/components/quiz/ModeratorPanel.tsx (school scoring rows, presets)
+    14→- Read /home/z/my-project/src/components/quiz/AdminDashboard.tsx (tabs, quick actions, CompetitionTab, OverviewTab)
+    15→- Read /home/z/my-project/src/components/quiz/AudienceDisplay.tsx (4 modes, image-question hiding, tie breaker)
+    16→- Read /home/z/my-project/src/lib/emit-compat.ts (named emit methods → action types)
+    17→- Queried /home/z/my-project/db/custom.db (SQLite) via python3 to verify the actual seeded counts
+    18→
+    19→Stage Summary:
+    20→
+    21→═══════════════════════════════════════════════════════════════
+    22→1. QUESTION TYPES & SCORING (verified against the live SQLite DB)
+    23→═══════════════════════════════════════════════════════════════
+    24→
+    25→Seed data is loaded from `upload/QuizBee-2.csv` (CSV-imported text questions)
+    26→plus three hard-coded arrays in `src/app/api/seed/route.ts`:
+    27→  - ROUND1_IMAGE (7 image questions, easy, 50 pts)
+    28→  - ROUND2_IMAGE (3 image questions, average, 100 pts)
+    29→  - FINAL_ORAL  (5 oral questions, 200 pts)
+    30→
+    31→POINT MAP (from `POINTS_MAP` in seed/route.ts):
+    32→  - easy      → 25 (text only — used for CSV-imported text questions)
+    33→  - average   → 75 (text only)
+    34→  - difficult → 150 (text only)
+    35→  Image and oral rounds bypass POINTS_MAP and set their own points
+    36→  (50 / 100 / 200) directly.
+    37→
+    38→SCORING_MATRIX constant in src/lib/types.ts (canonical reference):
+    39→  easy:      { text: 25,  image: 50  }
+    40→  average:   { text: 75,  image: 100 }
+    41→  difficult: { text: 150 }
+    42→  oral:      200
+    43→
+    44→ACTUAL SEEDED COUNTS (queried from /home/z/my-project/db/custom.db):
+    45→  questionType | difficulty | points | count
+    46→  -------------|------------|--------|------
+    47→  text         | easy       |   25   |  30
+    48→  image        | easy       |   50   |   7
+    49→  text         | average    |   75   |  20
+    50→  image        | average    |  100   |   3
+    51→  text         | difficult  |  150   |  15
+    52→  oral         | (null)     |  200   |   5
+    53→  --------------------------------------------
+    54→  TOTAL QUESTIONS                = 80
+    55→  (text: 65, image: 10, oral: 5)
+    56→
+    57→CATEGORIES (15 in DB, ordered):
+    58→  0  Typhoon                                   #3B82F6 (blue)
+    59→  1  Earthquake                                #22D3EE (cyan)
+    60→  2  Flood                                     #10B981 (emerald)
+    61→  3  Volcanic Eruption                         #F59E0B (amber)
+    62→  4  Government Agencies                       #EF4444 (red)
+    63→  5  Emergency Kit                             #8B5CF6 (purple)
+    64→  6  Fire Safety                               #EC4899 (pink)
+    65→  7  National Disaster Resilience Month 2026   #F97316 (orange)
+    66→  8  Climate Change                            #06B6D4 (teal)
+    67→  9  Early Warning Systems                     #84CC16 (lime)
+    68→  10 Disaster Preparedness                     #A855F7 (violet)
+    69→  11 First Aid                                 #14B8A6 (teal-2)
+    70→  12 Landslide                                 #EAB308 (yellow)
+    71→  13 Tsunami                                   #6366F1 (indigo)
+    72→  14 Community Resilience                      #D946EF (fuchsia)
+    73→  (Colors are assigned from CATEGORY_COLORS palette in order of first appearance.)
+    74→
+    75→SCHEMA CONFIRMATION (prisma/schema.prisma, Question model):
+    76→  - questionType  String @default("text")   // 'text' | 'image' | 'oral'
+    77→  - imageUrl      String?                   // for image identification
+    78→  - answerText    String?                   // for oral questions
+    79→  - optionsJson   String                    // JSON of options array
+    80→  - correctAnswer Int                       // 0-3 index, -1 for oral
+    81→  - points        Int @default(100)
+    82→  - difficulty    String?                   // 'easy' | 'average' | 'difficult' | null
+    83→  - used          Boolean @default(false)
+    84→  (There is no enum constraint in SQLite — the values are enforced by
+    85→  convention in the TypeScript QuestionType union: 'text' | 'image' | 'oral'.)
+    86→
+    87→PARTICIPANTS (30 in DB, grouped into 10 teams of 3 students each):
+    88→  Team Matatag, Team Masipag, Team Malakas, Team Matapat, Team Makisig,
+    89→  Team Matalino, Team Mapusok, Team Maluya, Team Makusog, Team Masiba
+    90→
+    91→COMPETITION STATE (CompetitionState singleton in DB):
+    92→  title:    'NATIONAL DISASTER RESILIENCE MONTH 2026'
+    93→  subtitle: 'Quiz Bee Competition'
+    94→  status:   'IDLE'
+    95→  round:    1
+    96→  displayMode: 'idle'
+    97→
+    98→═══════════════════════════════════════════════════════════════
+    99→2. SCORING ACTIONS (src/lib/state-store.ts dispatch switch)
+   100→═══════════════════════════════════════════════════════════════
+   101→
+   102→There is NO AWARD_POINTS / DEDUCT_POINTS / ADD_SCORE action. Scoring is
+   103→done via MARK_CORRECT, MARK_WRONG, ADJUST_SCORE, RESET_SCORES. All scoring
+   104→propagates to ALL students in the same school (school-based scoring).
+   105→
+   106→Action type → behavior:
+   107→
+   108→- SHOW_QUESTION  payload: { question }
+   109→    Sets currentQuestion, displayMode='question', answerRevealed=false,
+   110→    buzzedParticipantId=null, stops timer, resets imagePhaseActive=false
+   111→    and imagePhaseEndsAt=null (image ID questions show image + MC
+   112→    immediately — NO image-phase countdown).
+   113→
+   114→- SKIP_IMAGE_PHASE
+   115→    Resets imagePhaseActive=false and imagePhaseEndsAt=null. Broadcasts
+   116→    IMAGE_PHASE_END. (Kept for backwards compatibility — image phase is
+   117→    now disabled by default in SHOW_QUESTION.)
+   118→
+   119→- START_TIMER     payload: { duration }
+   120→    Calls startTimer(duration). Sets timerDuration, timerRemaining,
+   121→    timerRunning=true, timerEndsAt = Date.now()+duration*1000.
+   122→    Broadcasts TIMER_START.
+   123→
+   124→- PAUSE_TIMER     Stops the interval; preserves timerRemaining;
+   125→    timerRunning=false; timerEndsAt=null.
+   126→
+   127→- STOP_TIMER      Stops interval; timerRunning=false; timerEndsAt=null;
+   128→    timerRemaining=0.
+   129→
+   130→- RESUME_TIMER    Restarts timer with timerRemaining (or timerDuration
+   131→    if 0). Calls startTimer(remaining).
+   132→
+   133→- REVEAL_ANSWER   Sets answerRevealed=true; marks currentQuestion.used
+   134→    =true (and mirrors used=true in the questions array so the host
+   135→    bank shows the ASKED badge). Broadcasts REVEAL_ANSWER.
+   136→
+   137→- CLEAR_DISPLAY   currentQuestion=null; displayMode='idle';
+   138→    answerRevealed=false; buzzedParticipantId=null;
+   139→    imagePhaseActive=false; imagePhaseEndsAt=null; stopTimer().
+   140→
+   141→- BUZZ_IN         payload: { participantId }
+   142→    Sets buzzedParticipantId=participantId; stopTimer().
+   143→    Appends a BuzzLogEntry { id, participantId, participantName,
+   144→    participantColor, questionId, questionText, round, correct:null,
+   145→    points:0, timestamp } to s.buzzLog.
+   146→    Broadcasts BUZZ_IN.
+   147→
+   148→- CLEAR_BUZZ      Sets buzzedParticipantId=null. (No log change.)
+   149→
+   150→- MARK_CORRECT    payload: { participantId, points }
+   151→    School-based scoring: finds participant p, computes
+   152→    schoolName = p.team || p.school || p.name, finds ALL schoolmates
+   153→    matching that key, and adds `points` to EVERY schoolmate's score.
+   154→    If settings.allowNegativeScores is false, clamps each score to >=0.
+   155→    Clears buzzedParticipantId. Updates the last pending buzzLog
+   156→    entry for that participant: correct=true, points=points.
+   157→    Broadcasts ANSWER_RESULT { participantId, correct:true, points,
+   158→    newScore: p.score }.
+   159→
+   160→- MARK_WRONG      payload: { participantId }
+   161→    If settings.deductionsEnabled is true, looks up the deduction
+   162→    for the current question's difficulty
+   163→    (easy→settings.deductionEasy, average→deductionAverage,
+   164→    difficult→deductionDifficult). If deduction>0, subtracts it from
+   165→    EVERY schoolmate of the buzzed participant (clamped to 0 unless
+   166→    allowNegativeScores). Clears buzzedParticipantId. Updates last
+   167→    pending buzzLog entry: correct=false, points=0.
+   168→    Broadcasts ANSWER_RESULT { participantId, correct:false, points:0 }.
+   169→
+   170→- ADJUST_SCORE    payload: { participantId, delta }
+   171→    Manual adjust (used by the Moderator's +points / -points buttons).
+   172→    Applies delta to EVERY schoolmate of p (same team/school/name key),
+   173→    clamped to >=0 unless allowNegativeScores. Broadcasts SCORE_ADJUST
+   174→    { participantId, delta, newScore: p.score, school: schoolName }.
+   175→
+   176→- RESET_SCORES    Sets every participant's score to 0 (no log change).
+   177→
+   178→- SHOW_SCOREBOARD Sets displayMode='scoreboard'. Broadcasts SHOW_SCOREBOARD.
+   179→
+   180→- SHOW_IDLE       displayMode='idle'; currentQuestion=null; stopTimer().
+   181→
+   182→- DECLARE_WINNER  payload: { winner } (winner is a Participant).
+   183→    Builds a schoolMap from participants (grouping by team/school/name),
+   184→    sorts schools by total score, picks the highest-scoring school and
+   185→    uses its first student as the displayed winner.
+   186→    displayMode='winner'; s.winner=w; s.status='ENDED'.
+   187→    Broadcasts SHOW_WINNER { winner, school, students }.
+   188→    (Note: the AudienceDisplay independently re-checks for ties — see
+   189→    section 7.)
+   190→
+   191→- SET_ROUND       payload: { round }  → s.round = round.
+   192→- SET_META        payload: { title?, subtitle? } → updates s.title / s.subtitle.
+   193→- SET_STATUS      payload: { status } → s.status (IDLE/RUNNING/PAUSED/ENDED).
+   194→- SET_HIDE_NAME_LIST  payload: { hideNameList } → s.hideNameList (boolean).
+   195→- SET_SETTINGS    Deep-merges incoming partial settings into s.settings
+   196→    (preserves roundNames array). Broadcasts SETTINGS_UPDATED.
+   197→- CLEAR_BUZZ_LOG  Sets s.buzzLog = [].
+   198→- RESET_COMPETITION  Wipes everything: currentQuestion=null,
+   199→    displayMode='idle', answerRevealed=false, buzzedParticipantId=null,
+   200→    winner=null, round=1, status='IDLE', marks all questions used=false,
+   201→    all participant scores=0, buzzLog=[]. stopTimer(). Broadcasts RESET.
+   202→- SET_PARTICIPANTS  Replaces s.participants.
+   203→- SET_QUESTIONS     Replaces s.questions.
+   204→- HYDRATE           payload: { participants, questions, categories, title,
+   205→    subtitle }. Replaces each array if present; calls setHydrated(true).
+   206→
+   207→PERSISTENCE (best-effort): persistState() runs every 10 s from the
+   208→/api/state route, saving CompetitionState fields + participant scores +
+   209→question used flags to SQLite. restoreState() runs on server restart but
+   210→NEVER restores a running timer (timerRunning=false) — the host must
+   211→restart the timer manually.
+   212→
+   213→═══════════════════════════════════════════════════════════════
+   214→3. SCHOOL GROUPING LOGIC (src/lib/types.ts)
+   215→═══════════════════════════════════════════════════════════════
+   216→
+   217→SchoolGroup interface:
+   218→  interface SchoolGroup {
+   219→    schoolName: string
+   220→    score:      number
+   221→    color:      string
+   222→    students:   Participant[]
+   223→  }
+   224→
+   225→groupBySchool(participants: Participant[]): SchoolGroup[]:
+   226→  - For each participant, computes:
+   227→      schoolName = p.team || p.school || p.name
+   228→    (Fallback chain: team → school → name. In the seed data, `team` is
+   229→    always set, so the team is used as the school key.)
+   230→  - Creates a SchoolGroup on first encounter; pushes the student.
+   231→  - On every iteration sets map[schoolName].score = p.score (so the
+   232→    group's score mirrors the last student seen — which is fine because
+   233→    the state-store scoring actions keep all schoolmates in sync).
+   234→  - Returns Object.values(map) sorted DESCENDING by score.
+   235→  - Result: ties are listed in insertion order.
+   236→
+   237→SCORE-SYNC MECHANISM (in state-store MARK_CORRECT / MARK_WRONG / ADJUST_SCORE):
+   238→  - When ANY scoring action targets participant p, the handler computes
+   239→    the same schoolName key (p.team || p.school || p.name) and finds ALL
+   240→    participants with that same key. It then applies the same delta to
+   241→    every schoolmate. So all students in a school ALWAYS share the same
+   242→    score, and groupBySchool's "last writer wins" score assignment is
+   243→    safe.
+   244→
+   245→═══════════════════════════════════════════════════════════════
+   246→4. ROLES & RESPONSIBILITIES
+   247→═══════════════════════════════════════════════════════════════
+   248→
+   249→The Role type is: 'HOST' | 'MODERATOR' | 'ADMIN' | 'DISPLAY'.
+   250→ModeSelect.tsx offers four cards on the home screen:
+   251→
+   252→(a) GAME HOST (HostPanel.tsx, accent: blue)
+   253→  Layout: 3-column grid [Question Bank | Active Question | School Standings].
+   254→  - Round selector: 4 round buttons (Round 1 Easy, Round 2 Average,
+   255→    Round 3 Difficult, Final Round Oral). Filters the question bank by
+   256→    point range.
+   257→  - Question Bank: searchable list filtered by active round's point
+   258→    range; each card shows category badge, IMG / ORAL badge, points,
+   259→    and ASKED / LIVE state.
+   260→  - Round progress bar: "asked / left" counts.
+   261→  - Timer duration dropdown in the header — values: 10, 15, 20, 30,
+   262→    45, 60, 90, 120 seconds.
+   263→  - Question controls (PremiumButtons):
+   264→      • Show Question  (Eye)        → emit.showQuestion(q)
+   265→      • Start Timer    (Play)       → emit.startTimer(timerDur)
+   266→      • Pause          (Pause)      → emit.pauseTimer()
+   267→      • Stop           (Square)     → emit.stopTimer()
+   268→      • Reveal Answer  (CheckCircle2) → emit.revealAnswer()
+   269→      • Clear          (Eraser)     → emit.clearDisplay()
+   270→  - Toggle switches for Scoreboard / Declare Winner / Back to Idle.
+   271→  - Right sidebar: live school standings (groupBySchool) + Scoreboard
+   272→    and Declare Winner toggles.
+   273→  - Plays countdown beeps locally (useTimerBeeps) gated by
+   274→    enableSoundEffects.
+   275→
+   276→(b) GAME MODERATOR (ModeratorPanel.tsx, accent: cyan)
+   277→  Layout: [School scoring list | Compact school leaderboard].
+   278→  - Header toggles:
+   279→      • Scoreboard (toggle displayMode='scoreboard')
+   280→      • Declare Winner (toggle — declares leader as winner)
+   281→      • Reset All button → emit.resetScores()
+   282→  - Search box to filter by school name or student name.
+   283→  - Each SchoolScoringRow shows: rank medal, school color dot,
+   284→    school name, list of student names, current score, and two rows
+   285→    of buttons:
+   286→      Positive: +25, +50, +75, +100, +150, +200 (POSITIVE_PRESETS)
+   287→      Negative: -25, -50, -75, -100, -150, -200 (NEGATIVE_PRESETS)
+   288→    Clicking a button calls emit.adjustScore(students[0].id, delta) —
+   289→    the state-store propagates the delta to all schoolmates.
+   290→  - Right sidebar: compact school rankings with medal colors for top 3.
+   291→  - NOTE: The Moderator panel has NO buzz-verification buttons and NO
+   292→    MARK_CORRECT / MARK_WRONG buttons. Scoring is done purely by
+   293→    +points / -points presets. (MARK_CORRECT / MARK_WRONG exist in the
+   294→    state-store but are wired to the AudienceDisplay's BUZZ_IN flow
+   295→    via emit, not surfaced in the current Moderator UI.)
+   296→
+   297→(c) GAME MASTER / ADMIN (AdminDashboard.tsx, accent: purple)
+   298→  Tab type: 'overview' | 'categories' | 'questions' | 'participants' |
+   299→            'competition' | 'settings' | 'data'
+   300→  Sidebar nav items (7 tabs):
+   301→      • Dashboard        (BarChart3)
+   302→      • Categories       (Layers)
+   303→      • Questions        (FileQuestion)
+   304→      • Participants     (Users)
+   305→      • Competition      (Trophy)
+   306→      • App Settings     (Settings)
+   307→      • Import / Export  (Database)
+   308→  Sidebar "Quick Actions":
+   309→      • Start Competition   → emit.setStatus('RUNNING')
+   310→      • Pause               → emit.setStatus('PAUSED')
+   311→      • Reset Competition   → confirm() then emit.resetCompetition()
+   312→  CompetitionTab adds: Start / Pause / Stop (IDLE) / Reset buttons +
+   313→    Round Control (Plus / Minus round number) + Display Options
+   314→    (Hide/Show participant name list toggle).
+   315→  PinGate: if settings.sessionPin is set, the admin must enter the PIN
+   316→    before accessing the dashboard.
+   317→  OverviewTab shows: 6 stat cards (Categories, Questions, Asked,
+   318→    Participants, Answered, Remaining), Live School Leaderboard,
+   319→    Competition Status card (status, round, displayMode, timer,
+   320→    current question, current leader), and a Live Buzz Log (with
+   321→    Clear Log button → emit.clearBuzzLog()).
+   322→  CategoriesTab / QuestionsTab / ParticipantsTab provide full CRUD
+   323→    (create/edit/delete via modals + REST API endpoints
+   324→    /api/categories, /api/questions, /api/participants).
+   325→  SettingsTab: edits all AppSettings fields (timer presets, scoring
+   326→    rules, display settings, branding, etc.) via useSettings hook
+   327→    (persisted to localStorage + synced via SET_SETTINGS).
+   328→  DataTab: Import / Export — JSON backup, participants CSV, questions
+   329→    CSV, results PDF, buzz-log CSV.
+   330→
+   331→(d) AUDIENCE DISPLAY (AudienceDisplay.tsx, accent: emerald)
+   332→  Full-screen cinematic view for projectors. 4 display modes:
+   333→      • idle      → IdleView: Standby, event banner image, "Waiting for
+   334→                    the Game Host to start the next question…"
+   335→      • question  → QuestionView: question card + 2×2 answer grid with
+   336→                    a circular SVG countdown timer in the CENTER of the
+   337→                    grid (between the 4 options). See section 6 for
+   338→                    image-question behavior.
+   339→      • scoreboard → ScoreboardView: "SCHOOL SCOREBOARD" header, top-3
+   340→                     podium layout (1st featured + 2nd/3rd inline),
+   341→                     rest in 3-column grid. Grouped by school via
+   342→                     groupBySchool.
+   343→      • winner    → WinnerView: if a tie exists for top score → "We Have
+   344→                    a Tie!" + tied school chips + "Tie Breaker Round
+   345→                    Required" banner. Otherwise → champion crown,
+   346→                    winning school name, score, top 3 students.
+   347→  Extras: fullscreen toggle (button + 'F' keyboard shortcut), particle
+   348→    field background, confetti on correct answers + winner, custom CSS
+   349→    injection, light/dark theme, custom background image, accent color
+   350→    override.
+   351→
+   352→═══════════════════════════════════════════════════════════════
+   353→5. TIMER SETTINGS
+   354→═══════════════════════════════════════════════════════════════
+   355→
+   356→From DEFAULT_SETTINGS in src/lib/types.ts:
+   357→  defaultTimeLimit:   30 s   (fallback when difficulty is unknown)
+   358→  timerEasy:          20 s   (easy text + image questions)
+   359→  timerAverage:       30 s   (average text + image questions)
+   360→  timerDifficult:     45 s   (difficult text questions)
+   361→  gracePeriod:         5 s   (delay before auto-advance fires)
+   362→  autoAdvance:      false    (when true, time-up clears the display)
+   363→  imagePhaseDuration: 15 s   (legacy — image phase is now disabled)
+   364→
+   365→From HostPanel.tsx header dropdown TIMER_OPTIONS:
+   366→  [10, 15, 20, 30, 45, 60, 90, 120] seconds.
+   367→
+   368→Auto-set logic (getTimerForQuestion in HostPanel):
+   369→  - image question         → settings.timerEasy    (default 20 s)
+   370→  - difficulty='easy'      → settings.timerEasy    (default 20 s)
+   371→  - difficulty='average'   → settings.timerAverage (default 30 s)
+   372→  - difficulty='difficult' → settings.timerDifficult(default 45 s)
+   373→  - else                   → settings.defaultTimeLimit (default 30 s)
+   374→
+   375→Timer behavior (state-store.ts):
+   376→  - startTimer(d): sets timerEndsAt = Date.now() + d*1000; ticks every
+   377→    1 s via setInterval; broadcasts TIMER_START.
+   378→  - When remaining hits 0: clearTimer(); timerRunning=false;
+   379→    timerEndsAt=null; timerRemaining=0; broadcasts TIME_UP.
+   380→  - If settings.autoAdvance === true: after settings.gracePeriod
+   381→    seconds, setTimeout clears currentQuestion, sets displayMode='idle',
+   382→    resets answerRevealed / buzzedParticipantId / imagePhaseActive.
+   383→    Broadcasts AUTO_ADVANCE. (Auto-advance does NOT auto-pick the next
+   384→    question — the host chooses.)
+   385→  - pauseTimer(): clears the interval; preserves timerRemaining;
+   386→    timerEndsAt=null.
+   387→  - stopTimer(): clears the interval; timerRemaining=0; timerEndsAt=null.
+   388→  - resumeTimer(): restarts with timerRemaining (or timerDuration if 0).
+   389→  - On server restart, restoreState() NEVER restores a running timer —
+   390→    timerRunning is forced to false; the host must restart it.
+   391→
+   392→Beeps: Both HostPanel and AudienceDisplay call
+   393→useTimerBeeps(state.timerRemaining, state.timerRunning, enableSound)
+   394→where enableSound = settings.enableSoundEffects (default true). The
+   395→sound module gates ALL audio calls through a master enabled flag.
+   396→
+   397→═══════════════════════════════════════════════════════════════
+   398→6. IMAGE IDENTIFICATION BEHAVIOR (recent change confirmed)
+   399→═══════════════════════════════════════════════════════════════
+   400→
+   401→In src/lib/state-store.ts SHOW_QUESTION handler:
+   402→  - s.imagePhaseActive = false
+   403→  - s.imagePhaseEndsAt = null
+   404→  - stopTimer()
+   405→  Comment in the source:
+   406→    "Image identification: do NOT auto-start any timer. The image and
+   407→     multiple-choice options are shown immediately; the host starts the
+   408→     main question timer manually via the 'Start Timer' button."
+   409→
+   410→Confirmed behaviors:
+   411→  (a) On Show Question for an image-identification question, the image
+   412→      AND the 4 multiple-choice options are shown immediately on both
+   413→      the Host panel preview AND the Audience Display. There is NO
+   414→      separate image-phase countdown.
+   415→  (b) The timer does NOT auto-start. The host must click "Start Timer"
+   416→      manually.
+   417→  (c) On the Audience Display (AudienceDisplay.tsx lines 541-580), the
+   418→      English question text and the Tagalog translation are HIDDEN for
+   419→      image questions. They are replaced with a short caption
+   420→      "Identify the image…". The image itself is rendered inside the
+   421→      question card (above the points badge), and the 4 options appear
+   422→      in the 2×2 grid below with the center timer.
+   423→  (d) On the Host panel (HostPanel.tsx ActiveQuestion component), the
+   424→      full question text AND Tagalog translation ARE shown (so the
+   425→      host can read the question aloud), along with the image preview.
+   426→  (e) A SKIP_IMAGE_PHASE action still exists in state-store.ts for
+   427→      backwards compatibility, but it's effectively a no-op now
+   428→      because imagePhaseActive is never set to true.
+   429→
+   430→═══════════════════════════════════════════════════════════════
+   431→7. COMPETITION FLOW STEPS (from setup → winner)
+   432→═══════════════════════════════════════════════════════════════
+   433→
+   434→SETUP (Admin/Game Master):
+   435→  1. Launch the app and click "Game Master" (admin). Enter session PIN
+   436→     if one is set.
+   437→  2. Dashboard tab: verify categories / questions / participants counts.
+   438→  3. Categories tab: add/edit/delete categories.
+   439→  4. Questions tab: CRUD questions; set questionType (text/image/oral),
+   440→     difficulty (easy/average/difficult), points, options, correct
+   441→     answer, Tagalog translation, explanation.
+   442→  5. Participants tab: CRUD participants; assign team, color, order,
+   443→     photo, school.
+   444→  6. App Settings tab: configure timer presets, scoring rules
+   445→     (pointsEasy/Average/Difficult, deductions, fastestBonus,
+   446→     allowNegativeScores), round names, display options, branding.
+   447→  7. Competition tab: edit Title/Subtitle, set Round number, toggle
+   448→     "Participant Name List" visibility.
+   449→  8. Import / Export tab (optional): import CSV of participants /
+   450→     questions, or restore a JSON backup.
+   451→  9. Click "Start Competition" in the sidebar Quick Actions
+   452→     (sets status='RUNNING').
+   453→
+   454→LIVE PLAY (Host + Moderator + Audience Display):
+   455→  10. Open the Audience Display in a separate browser tab on the
+   456→      projector. Toggle fullscreen (F key).
+   457→  11. Open the Game Host panel. Pick a round (Round 1 Easy → Round 2
+   458→      Average → Round 3 Difficult → Final Round Oral).
+   459→  12. Open the Game Moderator panel on another device (tablet/laptop)
+   460→      for scoring.
+   461→  13. For each question:
+   462→      a. Host clicks a question in the Question Bank → preview shows.
+   463→      b. Host clicks "Show Question" → broadcast to Audience Display
+   464→         (displayMode='question'). Timer does NOT auto-start.
+   465→         - For image questions: image + 4 options appear immediately;
+   466→           question text is hidden on the audience screen.
+   467→         - For oral questions: question text + Tagalog appear with a
+   468→           microphone indicator; no options grid.
+   469→      c. Host clicks "Start Timer" → countdown begins (auto-duration
+   470→         based on difficulty: 20s easy/image, 30s average, 45s
+   471→         difficult). Beeps play on host + audience devices.
+   472→      d. (Buzz mode) A contestant buzzes in (BUZZ_IN) → timer stops,
+   473→         buzzed participant highlighted on host + audience screens,
+   474→         new BuzzLog entry created with correct=null.
+   475→      e. Host can Pause / Stop / Resume the timer as needed.
+   476→      f. Host clicks "Reveal Answer" → correct option highlighted in
+   477→         green on host + audience; explanation card appears; question
+   478→         is marked used=true.
+   479→      g. Moderator awards points: clicks +25/+50/+75/+100/+150/+200
+   480→         for a correct answer, or -25/-50/.../-200 for a wrong answer.
+   481→         - Points are added/deducted to ALL students in the same
+   482→           school (team), keeping the school's score in sync.
+   483→         - If settings.allowNegativeScores=false, scores clamp at 0.
+   484→      h. Host clicks "Clear" to reset the display to idle (or the
+   485→         timer's auto-advance fires after gracePeriod if enabled).
+   486→  14. Between rounds: Host/Moderator toggles "Scoreboard" to flash
+   487→      the school standings on the Audience Display.
+   488→
+   489→ENDGAME / WINNER:
+   490→  15. When all rounds are done, Host or Moderator toggles "Declare
+   491→      Winner" (or Admin uses the Competition tab).
+   492→      - DECLARE_WINNER action: groups participants by school, sorts by
+   493→        total score, picks the highest-scoring school; sets
+   494→        displayMode='winner', status='ENDED'.
+   495→      - AudienceDisplay WinnerView checks for ties: if 2+ schools share
+   496→        the top score (and top score > 0), shows a "We Have a Tie!"
+   497→        screen listing all tied schools and a "Tie Breaker Round
+   498→        Required" banner instead of a single champion.
+   499→  16. TIE BREAKER: Admin enables clincherEnabled in App Settings (round
+   500→      name "Clincher" by default). Host plays additional clincher
+   501→      questions from the appropriate point range; Moderator awards
+   502→      points; Admin/Moderator re-toggles Declare Winner to re-evaluate.
+   503→
+   504→RESET:
+   505→  17. To start over: Admin sidebar → "Reset Competition" (confirm
+   506→      prompt) — wipes current question, scores, used flags, round=1,
+   507→      status='IDLE', clears buzz log, stops timer.
+   508→  18. Or Admin → Competition tab → "Reset" button does the same thing.
+   509→
+   510→CRASH RECOVERY:
+   511→  - persistState() runs every 10 s, saving status / round / displayMode
+   512→    / timerDuration / timerRemaining / answerRevealed / buzzedParticipantId
+   513→    + all participant scores + question used flags to SQLite.
+   514→  - On server restart, restoreState() re-loads those fields (except
+   515→    timerRunning is forced false). The /api/state route rehydrates
+   516→    participants, questions, and categories from the DB.
+   517→
+   518→---
+   519→Task ID: ROADMAP-ANALYSIS
+   520→Agent: general-purpose
+   521→Task: Deep codebase analysis for roadmap
+   522→
+   523→Work Log:
+   524→- Re-read prior worklog (README-RESEARCH task) for context: question types, scoring actions, school-grouping logic, roles & responsibilities, timer settings, image-identification behavior, and competition flow are already documented.
+   525→- Searched src/, mini-services/, prisma/ for TODO/FIXME/HACK/XXX/WORKAROUND/LEGACY/DEPRECATED markers.
+   526→- Read full content of: src/app/api/action/route.ts, src/app/api/state/route.ts, src/lib/state-store.ts, src/lib/types.ts, src/lib/use-quiz-state.ts, src/lib/emit-compat.ts, src/lib/queries.ts, src/lib/db.ts, src/lib/settings.ts, src/lib/socket.ts, src/lib/sync-server.ts.
+   527→- Read API CRUD routes: categories/, categories/[id]/, questions/, questions/[id]/, participants/, participants/[id]/, competition/, import-export/, seed/.
+   528→- Read next.config.ts, eslint.config.mjs, prisma/schema.prisma, package.json, Caddyfile, .env.
+   529→- Read components: PinGate.tsx (full), ModeratorPanel.tsx (full), AudienceDisplay.tsx (selected sections — 1065 lines), HostPanel.tsx (selected sections — 750 lines), AdminDashboard.tsx (selected sections — 3198 lines).
+   530→- Read mini-services/quiz-sync/index.ts (full — 370 lines) and start.sh + package.json.
+   531→- Read examples/websocket/server.ts (legacy sample, unrelated to current app).
+   532→- Read start-quiz-bee.sh, start-quiz-bee.bat, OFFLINE-LAN-SETUP.md.
+   533→- Globbed for test files (*.test.*, *.spec.*, __tests__/) — NONE found.
+   534→- Globbed for prisma/migrations/ — NONE found.
+   535→- Globbed for src/app/error.tsx, not-found.tsx, loading.tsx — NONE found.
+   536→- Grep for `next/image` — NOT used (only plain `<img>`).
+   537→- Grep for `ErrorBoundary|getDerivedStateFromError|componentDidCatch` — NONE found.
+   538→- Grep for `dangerouslySetInnerHTML|eval(|new Function` — only one occurrence (shadcn chart.tsx style injector, isolated).
+   539→- Grep for `aria-|role=|sr-only|aria-live` in AudienceDisplay.tsx — only 1 aria-label, no live regions.
+   540→- Confirmed orphaned AppSettings fields (defined but never read by application code) via targeted greps.
+   541→- Confirmed orphaned action handlers (BUZZ_IN, MARK_CORRECT, MARK_WRONG, SKIP_IMAGE_PHASE) by tracing emit calls across all components.
+   542→- Listed /public/quiz-images/ — 10 question images + 1 event banner (all referenced image URLs in seed route resolve).
+   543→- Checked /home/z/my-project for LICENSE, CONTRIBUTING.md, CHANGELOG.md, .github/, Dockerfile, docker-compose.yml — NONE found.
+   544→- Counted line counts of all major source files to identify split candidates.
+   545→
+   546→Stage Summary:
+   547→
+   548→═══════════════════════════════════════════════════════════════
+   549→1. CODE-LEVEL TODOS, FIXMES, HACKS & TECHNICAL DEBT
+   550→═══════════════════════════════════════════════════════════════
+   551→
+   552→Direct TODO/FIXME markers found: ZERO. The codebase has NO TODO/FIXME/HACK/XXX/WORKAROUND comments anywhere in src/, mini-services/, or prisma/.
+   553→
+   554→However, there is significant *implicit* technical debt:
+   555→
+   556→(a) Dead legacy code — src/lib/socket.ts (4 lines) and src/lib/sync-server.ts (4 lines) are stub files with a comment "kept for reference but is no longer used". They are not imported anywhere and could be deleted.
+   557→
+   558→(b) Dead mini-service — mini-services/quiz-sync/index.ts (370 lines) is a full Socket.io server that is NOT used by the running app (HTTP polling replaced it). The README still advertises Socket.io as a feature, which is a doc/code mismatch. The mini-service is still listed under mini-services/ and has its own package.json/start.sh.
+   559→
+   560→(c) SKIP_IMAGE_PHASE — src/lib/state-store.ts:241-246 implements this action and src/lib/emit-compat.ts:27 exposes emit.skipImagePhase(), and src/components/quiz/HostPanel.tsx:326-334 renders a "Skip Image Phase" button — but the button is gated behind `state.imagePhaseActive === true` (HostPanel.tsx:312), which is NEVER set to true because SHOW_QUESTION explicitly sets `s.imagePhaseActive = false` (state-store.ts:236). This is dead UI + dead action handler.
+   561→
+   562→(d) "Legacy JSON Export/Import" label — src/components/quiz/AdminDashboard.tsx:1857 has a comment `/* ----- Section 3: Legacy JSON Export/Import ----- */` on the DataTab's legacy import path, indicating the author knew this section was legacy but kept it.
+   563→
+   564→(e) Backwards-compat shim in state-store.ts:23-36 — `getGlobal()` runs a per-call migration loop that fills in missing settings fields from DEFAULT_SETTINGS to survive "schema upgrades" and hot reloads. This is a band-aid for the lack of a proper migration/version field on the persisted state singleton.
+   565→
+   566→(f) ScoreHistory Prisma model (prisma/schema.prisma:67-77) is defined with relations to Question and Participant, but NO code path ever creates a ScoreHistory row. The model is referenced only by `db.scoreHistory.deleteMany()` in seed/route.ts:39 and import-export/route.ts:47. Entirely dead schema.
+   567→
+   568→(g) `examples/websocket/` directory contains a separate chat-room socket.io server (122 lines) that is unrelated to the quiz app — appears to be a leftover from the project scaffold.
+   569→
+   570→(h) `skills/` directory at repo root and `agent-ctx/*.md` files (4 dev-task briefings) are agent workflow artifacts not part of the app but live alongside source. Could be moved to /docs.
+   571→
+   572→(i) Console logging is sparse and unstructured: state-store.ts:121 `console.log('[state-store] Restored competition state:'…)`; state-store.ts:125 `console.error`; settings.ts:36,126; use-quiz-state.ts:91; seed/route.ts:286. No logger abstraction, no log levels, no request IDs.
+   573→
+   574→═══════════════════════════════════════════════════════════════
+   575→2. SECURITY & ROBUSTNESS GAPS  [HIGH PRIORITY]
+   576→═══════════════════════════════════════════════════════════════
+   577→
+   578→(a) **/api/action has NO authentication or authorization** — src/app/api/action/route.ts:6-13 accepts ANY POST `{ type, payload }` and dispatches it directly via `dispatch()`. Anyone on the LAN can call `POST /api/action { "type": "RESET_COMPETITION" }` or `POST /api/action { "type": "MARK_CORRECT", "payload": { "participantId": "...", "points": 9999 } }`. There is no auth header check, no session cookie, no rate limiting, no CSRF token. The PinGate component is the only "security" layer and it is client-side only (see (c)).
+   579→
+   580→(b) **/api/state has NO authentication** — src/app/api/state/route.ts:10-45 accepts any GET. State contains participant names, scores, the full question bank (including correct answers), and the buzzer log. Anyone on the LAN can read it.
+   581→
+   582→(c) **PinGate is client-side only** — src/components/quiz/PinGate.tsx:30-46 compares the entered PIN to `pin` (passed in as a prop from `state.settings?.sessionPin`) and writes a `sessionStorage` flag. The PIN is **delivered to the browser as part of the polled state** (it's in `state.settings.sessionPin`). Worse, the API endpoints (/api/action, /api/state, /api/import-export, etc.) do NOT check the PIN at all. So an attacker can:
+   583→   1. GET /api/state → read sessionPin in clear text
+   584→   2. POST /api/action directly with any action — bypassing the PIN entirely
+   585→   The PIN is effectively security theater.
+   586→
+   587→(d) **No input validation on any CRUD endpoint** — zod is listed in package.json (^4.0.2) but is NEVER imported by any API route. Inputs are trusted:
+   588→   - /api/categories POST (categories/route.ts:10-14): checks `name` is a string, but `color` is taken raw with no hex validation. Could inject arbitrary CSS.
+   589→   - /api/questions POST (questions/route.ts:12-25): checks `categoryId` and `text` exist, validates `options.length === 4` and `correctAnswer 0-3`, but does NOT validate `difficulty` is one of easy/average/difficult, does NOT validate `questionType` is text/image/oral, does NOT validate `imageUrl` is a safe path (could be a `javascript:` URL).
+   590→   - /api/participants POST (participants/route.ts:11-15): only validates `name` is a string.
+   591→   - /api/questions/[id] PUT, /api/categories/[id] PUT, /api/participants/[id] PUT: NO validation at all — any field is written as-is.
+   592→   - /api/competition PUT: only validates `title`/`subtitle` are strings.
+   593→
+   594→(e) **/api/import-export POST has NO validation** — src/app/api/import-export/route.ts:37-140 accepts arbitrary JSON, walks through `categories`, `questions`, `participants` arrays and creates DB rows. The `replace: true` branch deletes ALL existing data (lines 47-50) with no confirmation prompt at the API level. No size limit on the payload. No type checks on individual fields beyond `String(...)` coercion. A malicious or buggy import could wipe the entire DB in one request.
+   595→
+   596→(f) **/api/seed reads a fixed CSV file with no error handling** — src/app/api/seed/route.ts:25-26 hard-codes `upload/QuizBee-2.csv`. If the file is missing, `readFile` throws, the route returns HTTP 500 (seed/route.ts:287). The route is also destructive: it calls `db.scoreHistory.deleteMany()`, `db.question.deleteMany()`, `db.category.deleteMany()` (lines 39-41) unconditionally on every POST.
+   597→
+   598→(g) **dangerouslySetInnerHTML / eval usage** — Only one occurrence in the codebase: src/components/ui/chart.tsx:83 uses `dangerouslySetInnerHTML` on a `<style>` tag to inject CSS variable definitions. The content is constructed from `ChartConfig` color values which ARE user-controllable in principle (passed from chart consumers), but this is shadcn's standard pattern and the risk is low. There is NO `eval()` or `new Function()` anywhere.
+   599→
+   600→(h) **Custom CSS injection** — src/components/quiz/AudienceDisplay.tsx:131-138 injects `state.settings.customCSS` into a `<style>` element via `styleEl.textContent = s.customCSS`. The `customCSS` value comes from the admin SettingsTab textarea (AdminDashboard.tsx:2984-2990) but is also writable via POST /api/action { type: 'SET_SETTINGS', payload: { customCSS: '<any CSS>' } }. textContent assignment is safe (no script execution), but a malicious admin/attacker could still phish by restyling the audience display.
+   601→
+   602→(i) **No CSRF protection** — all state-mutating endpoints accept simple JSON POSTs with no CSRF token. Same-origin policy protects against most attacks, but since /api/action accepts `Content-Type: application/json` (which triggers preflight), CORS blocks cross-origin requests — this is the only mitigating factor.
+   603→
+   604→(j) **No rate limiting** — /api/state is polled every 1.5s by every connected client; /api/action can be called as fast as a client can POST. A misbehaving client could DOS the server.
+   605→
+   606→(k) **No security headers** — next.config.ts does not configure CSP, X-Frame-Options, X-Content-Type-Options, etc. The Audience Display can be embedded in an iframe by any site on the LAN.
+   607→
+   608→═══════════════════════════════════════════════════════════════
+   609→3. ARCHITECTURE LIMITATIONS
+   610→═══════════════════════════════════════════════════════════════
+   611→
+   612→(a) **In-memory state singleton** — src/lib/state-store.ts:14-36 uses `globalThis['__quizBeeState__']` to survive Next.js dev hot-reloads. Implications:
+   613→   - **Production restart loses live state** — restoreState() (state-store.ts:106-127) rehydrates from SQLite, but only status, round, displayMode, timer duration/remaining, answerRevealed, buzzedParticipantId. It does NOT restore: currentQuestion, participants (re-fetched from DB), questions (re-fetched), categories (re-fetched), settings (re-fetched), buzzLog (lost entirely), winner (lost). The buzzLog is wiped on every server restart.
+   614→   - **No horizontal scaling** — if you run 2+ Next.js instances (PM2 cluster, Kubernetes replicas), each has its own in-memory state. POST to instance A's /api/action won't be seen by instance B until both persist/reload from the shared SQLite DB (10s lag). And SQLite's single-writer model would block concurrent writes anyway.
+   615→   - **Race conditions** — MARK_CORRECT (state-store.ts:306-327), MARK_WRONG (328-354), ADJUST_SCORE (355-370) all do read-modify-write on `s.participants[].score` with NO lock. Two concurrent POSTs to /api/action could both read the same score and the second overwrites the first. The dispatch switch is synchronous JS so the read-modify-write is atomic at the language level for a single event-loop tick — but a `await` between read and write would break it. Currently there are no awaits inside the dispatch switch, so JS single-threading protects it. Still, this is fragile.
+   616→   - **Timer leaks across HMR** — `timerHandle` (state-store.ts:141) is a module-level `let`, NOT on globalThis. Under Next.js dev hot-reload, the module re-evaluates and the old `timerHandle` is lost, but the old `setInterval` keeps running. This causes "phantom timers" in dev mode.
+   617→
+   618→(b) **Socket.io mini-service** — mini-services/quiz-sync/index.ts is NOT wired into the running app (the comment in src/lib/socket.ts confirms this). It was replaced by HTTP polling. But it still exists as a separate process (`bun run dev` per its package.json) that polls the Next.js API every second for initial state (refreshFromApi, index.ts:335-362). The better integration pattern would be:
+   619→   - Either delete the mini-service and document HTTP polling as the architecture (single-source-of-truth is the Next.js state store)
+   620→   - Or actually wire it in: Next.js API routes emit `PUSH_STATE` to the socket.io server after each dispatch, and clients subscribe via socket.io instead of polling. This would cut polling traffic dramatically and enable push-based real-time.
+   621→
+   622→(c) **Database: SQLite single file** — prisma/schema.prisma:8 uses sqlite. Issues:
+   623→   - **No WAL mode configured** — concurrent reads are fine but concurrent writes can fail with `SQLITE_BUSY`. The app currently works because all writes go through a single Next.js process, but if a backup job or the import-export route writes while the state-store persistence runs, you could see write failures.
+   624→   - **No `prisma/migrations/` folder** — only `prisma db push` is used (package.json:11). `db push` is fine for prototyping but doesn't preserve migration history. If you ever change the schema in a way that requires data transformation, you'll have to write a one-off script. The schema has already drifted: ScoreHistory exists in schema but is never populated.
+   625→   - **No backup/restore automation** — the .db file lives at `/home/z/my-project/db/custom.db` (per .env). If the host machine dies, you lose all data unless someone manually exported a JSON backup. There's no cron job, no automated snapshot.
+   626→   - **ScoreHistory model is dead schema** — see (1)(f) above.
+   627→
+   628→(d) **next.config.ts issues** — src/next.config.ts:
+   629→   - `typescript.ignoreBuildErrors: true` (line 6) — TypeScript errors do NOT fail the build. This means you can ship broken types to production. Combined with the eslint config disabling `@typescript-eslint/no-explicit-any` and `no-unused-vars`, the codebase has effectively no compile-time safety net.
+   630→   - `reactStrictMode: false` (line 8) — disables React's dev-mode double-rendering. React StrictMode intentionally double-invokes render and effects in dev to flush out side-effect bugs (e.g. writing to a ref during render, missing cleanups). Disabling it means these bugs surface only in production.
+   631→   - `allowedDevOrigins: ['*']` (line 12) — overly permissive in dev mode. Not a production concern.
+   632→   - `output: 'standalone'` (line 4) — good for deployment; bundles all needed node_modules.
+   633→
+   634→═══════════════════════════════════════════════════════════════
+   635→4. MISSING FEATURES / INCOMPLETE IMPLEMENTATIONS  [HIGH PRIORITY]
+   636→═══════════════════════════════════════════════════════════════
+   637→
+   638→(a) **Orphaned AppSettings fields** — src/lib/types.ts:95-154 defines 40+ settings fields. The SettingsTab in AdminDashboard.tsx:2440-3047 has UI controls for almost all of them, BUT several are NEVER READ by application code (verified by grep for `settings.<field>` across src/):
+   639→
+   640→   - `eventTitle` (types.ts:97) — defined, default `'NDRRM Quiz Bee 2026'`, NO UI input in SettingsTab; only used as a PDF export title fallback (settings.ts:287).
+   641→   - `eventSubtitle` (types.ts:98) — same: only used in PDF export (settings.ts:288).
+   642→   - `hideEventTitle` (types.ts:137) — defined, default false, NEVER read by any code (grep returned zero matches).
+   643→   - `pointsEasy`, `pointsAverage`, `pointsDifficult` (types.ts:112-114) — UI inputs exist (AdminDashboard.tsx:2616-2635) but NEVER read by scoring logic. MARK_CORRECT uses `action.payload.points` (the Moderator's preset button values: 25/50/75/100/150/200), NOT these settings. These settings appear to be a relic of an earlier "auto-award points based on difficulty" design.
+   644→   - `fastestBonus` (types.ts:119) — UI input exists (AdminDashboard.tsx:2689) but NEVER read. No "first buzz bonus" logic exists in state-store.ts.
+   645→   - `imagePhaseDuration` (types.ts:109) — UI input exists (AdminDashboard.tsx:2590) but NEVER read. The image phase is disabled entirely (SHOW_QUESTION sets imagePhaseActive=false).
+   646→   - `requireModeratorConfirmation` (types.ts:151) — UI toggle exists (AdminDashboard.tsx:3003) but NEVER read. No "moderator must confirm buzz" flow exists.
+   647→   - `lockHostUntilConfirmed` (types.ts:152) — UI toggle exists (AdminDashboard.tsx:3010) but NEVER read. Host buttons are not disabled based on this.
+   648→   - `numberOfRounds` (types.ts:123) — UI input exists (AdminDashboard.tsx:2711) but only used to determine how many round-name input fields to render (line 2437). NOT enforced: nothing prevents the host from playing 10 rounds when numberOfRounds=3.
+   649→   - `questionsPerRound` (types.ts:125) — UI input exists (AdminDashboard.tsx:2721) but NEVER read. No enforcement of questions-per-round limit.
+   650→   - `roundNames` (types.ts:124) — UI inputs exist (AdminDashboard.tsx:2735) but NEVER displayed to anyone. The HostPanel uses its own hardcoded `ROUNDS` array (HostPanel.tsx:32-37: "Round 1", "Easy", etc.) instead of reading roundNames from settings.
+   651→   - `clincherEnabled` (types.ts:126) — UI toggle exists (AdminDashboard.tsx:2753) but NEVER read. The "Tie Breaker Round Required" message on the audience display (AudienceDisplay.tsx:996-1001) shows unconditionally when there's a tie, regardless of this setting.
+   652→   - `showScoreboardBetween` (types.ts:130) — UI toggle exists (AdminDashboard.tsx:2815) but NEVER read. The "show scoreboard between questions" behavior is NOT implemented; the host must manually toggle the Scoreboard switch.
+   653→   - `showTeamPhotos` (types.ts:132) — UI toggle exists (AdminDashboard.tsx:2829) but NEVER read. Team photos / avatars are not displayed anywhere (the Participant type has a `photoDataUrl` field but no UI shows it).
+   654→
+   655→   That's **13 settings fields that are dead** — about a third of the entire AppSettings interface. Either implement them or remove the UI controls.
+   656→
+   657→(b) **Orphaned action handlers in state-store** — src/lib/state-store.ts implements 25+ action types, but THREE are never invoked from any UI:
+   658→
+   659→   - `BUZZ_IN` (state-store.ts:282) — exposed as `emit.buzzIn(participantId)` in emit-compat.ts:34. Grep across src/components/ shows NO `emit.buzzIn(` call anywhere. The state store creates a buzzLog entry on BUZZ_IN, but since nothing triggers it, the buzzLog is always empty in normal usage.
+   660→   - `MARK_CORRECT` (state-store.ts:306) — exposed as `emit.markCorrect(participantId, points)` in emit-compat.ts:36. Grep shows NO `emit.markCorrect(` call anywhere. The ModeratorPanel only uses `emit.adjustScore(students[0].id, +pts)` (ModeratorPanel.tsx:104) — bypassing the MARK_CORRECT path entirely.
+   661→   - `MARK_WRONG` (state-store.ts:328) — exposed as `emit.markWrong(participantId)` in emit-compat.ts:37. Grep shows NO `emit.markWrong(` call anywhere.
+   662→   - `CLEAR_BUZZ` (state-store.ts:303) — exposed as `emit.clearBuzz()` in emit-compat.ts:35. Grep shows NO `emit.clearBuzz(` call anywhere.
+   663→   - `SKIP_IMAGE_PHASE` — see (1)(c) above; dead UI.
+   664→   - `TRIGGER_EFFECT` — emit-compat.ts:50 exposes `triggerEffect`, no callers found.
+   665→   - `PUSH_STATE`, `getState` — emit-compat.ts:22-23, no callers found (these were for the old socket.io push pattern).
+   666→
+   667→   Net effect: there is NO buzz-in workflow in the current UI. The HostPanel shows a "Currently Answering" card when `state.buzzedParticipantId` is set (HostPanel.tsx:393-412) with text "Use Moderator panel to score" — but the Moderator panel has no buzz-verification buttons either. The buzz-verification feature is half-built: state-store logic + UI display, but no UI trigger.
+   668→
+   669→(c) **No clincher/tie-breaker round flow** — The audience display shows "Tie Breaker Round Required" when 2+ schools are tied for top score (AudienceDisplay.tsx:940-1003). But beyond this static message:
+   670→   - There is NO separate "clincher round" UI in HostPanel (the existing 4 rounds continue to work).
+   671→   - The `clincherEnabled` setting (see (a)) is never read.
+   672→   - There is no "clincher question pool" — clincher questions would just be more questions from the existing bank.
+   673→   - There is no "first to buzz correctly wins" tie-breaker mechanic.
+   674→   - The host must manually pick more questions and the moderator must manually award points; nothing automates the tie-breaker resolution.
+   675→
+   676→(d) **Seed route is hard-coded** — src/app/api/seed/route.ts:25 reads `upload/QuizBee-2.csv`. If the file is missing or renamed, the route throws HTTP 500 with the raw error message (line 287). No graceful fallback, no error message guiding the user to upload a CSV via the Import/Export tab. The image/oral question arrays (ROUND1_IMAGE, ROUND2_IMAGE, FINAL_ORAL) are also hard-coded in the route file itself (lines 102-177) — they can't be edited without modifying source code.
+   677→
+   678→(e) **No past-competition archive** — The ScoreHistory Prisma model (prisma/schema.prisma:67-77) exists for storing per-question scoring history, but is never written to. There is no "archive this competition" button. After RESET_COMPETITION (state-store.ts:429-443), all scores are zeroed and buzzLog is wiped. The only way to preserve a finished competition is to manually export a JSON backup or PDF before resetting.
+   679→
+   680→═══════════════════════════════════════════════════════════════
+   681→5. UX / ACCESSIBILITY GAPS  [HIGH PRIORITY]
+   682→═══════════════════════════════════════════════════════════════
+   683→
+   684→(a) **AudienceDisplay.tsx has minimal accessibility**:
+   685→   - Only ONE `aria-label` in the entire 1065-line file (line 199, "Toggle fullscreen").
+   686→   - No `aria-live` regions for the timer countdown, buzzed contestant, or winner announcement — screen readers won't announce state changes.
+   687→   - No `role="status"` or `role="alert"` on the buzzed-contestant card (line 703-714) or the tie-breaker banner (line 986-1002).
+   688→   - No `sr-only` text anywhere.
+   689→   - No keyboard navigation for question options (the 2×2 grid uses clickable `<div>`s, not `<button>`s).
+   690→   - The fullscreen keyboard shortcut (F) is documented in a `title` attribute (line 198) but not in an aria-label or visible help text.
+   691→
+   692→(b) **Timer warning is color-only** — AudienceDisplay.tsx:109-112 computes `timerColor` and `isWarning` (red below 5s, amber below 40%, cyan otherwise). The warning is conveyed ONLY by color. There's no shape change, no icon, no text label, no vibration pattern — colorblind users (especially red-green colorblind) may not notice the warning. The timer text does get larger via `animate-timer-pulse` (line 647) which is a slight help, but the pulse is a transform animation, not a clear "WARNING" indicator.
+   693→
+   694→(c) **Color contrast issues in dark theme**:
+   695→   - `--ad-tagalog-text: #94A3B8` (slate-400) on `rgba(15, 23, 42, 0.7)` (midnight blue at 70% opacity over a dark gradient) — roughly 5.5:1 contrast, borderline WCAG AA for normal text (requires 4.5:1), fails AAA (requires 7:1).
+   696→   - `text-slate-500` (`#64748B`) used widely on dark backgrounds — only ~3.5:1 contrast, fails WCAG AA for normal text.
+   697→   - `text-slate-600` (`#475569`) used in some places — even worse, ~2.5:1.
+   698→   - The light theme (`--ad-bg: #FFFFFF`, `--ad-tagalog-text: #444444`) is much better — ~9:1 contrast.
+   699→   - The scoreboard medal colors (`#CBD5E1` for silver, `#D97706` for bronze) may be hard to distinguish for colorblind users.
+   700→
+   701→(d) **Responsive design is desktop-first** — AudienceDisplay.tsx uses `md:` breakpoints everywhere (lines 213, 268, 342-344, 378, etc.) but almost no `sm:` breakpoints. On a phone-sized screen, the 2×2 option grid collapses to a single column (line 603), but the timer ring is sized at `w-36 h-36` (144px) on mobile which is cramped. The host/moderator panels have similar `lg:` breakpoints — they're usable on tablet but not optimized for phone.
+   702→
+   703→(e) **NO undo/redo for scoring actions** — ModeratorPanel.tsx has +points and -points preset buttons (lines 217-265) but NO undo button. ADJUST_SCORE is fire-and-forget — if the moderator accidentally clicks +200 instead of +20, the only recourse is to click -180 manually. There's no action history stack, no `UNDO_LAST_SCORE` action. The buzzLog tracks scoring events but is not used as an undo source.
+   704→
+   705→(f) **No "reset single participant" UI** — The PATCH /api/participants/[id] endpoint supports `{ resetScore: true }` (participants/[id]/route.ts:30-38) but no UI calls it. The only score-reset options are "Reset All" (ModeratorPanel.tsx:78) which zeros everyone, or manual +/- adjustments.
+   706→
+   707→(g) **No keyboard shortcut for common host actions** — AudienceDisplay has F for fullscreen (line 53-67). HostPanel has NO keyboard shortcuts (no Space to start/pause timer, no R to reveal answer, no C to clear). For a fast-paced live competition, keyboard shortcuts would significantly speed up the host's workflow.
+   708→
+   709→(h) **PIN gate UX** — PinGate.tsx uses a 4-digit numeric input with `maxLength=4`. There's no lockout after N wrong attempts, no rate limit, no "show PIN" toggle. The PIN is stored in sessionStorage as `quizbee_pin_ok` which persists across browser tabs but not across browser restarts — acceptable.
+   710→
+   711→═══════════════════════════════════════════════════════════════
+   712→6. TESTING & QUALITY  [HIGH PRIORITY]
+   713→═══════════════════════════════════════════════════════════════
+   714→
+   715→(a) **ZERO test files** — Glob for `**/*.test.*`, `**/*.spec.*`, `**/__tests__/**` returned no matches. No unit tests, no integration tests, no end-to-end tests. The state-store dispatch switch (25+ action types with non-trivial scoring logic), the school-grouping function, the CSV parser, and the Prisma queries are all untested.
+   716→
+   717→(b) **NO CI/CD** — No `.github/`, no `.gitlab-ci.yml`, no `circle.yml`, no Jenkinsfile. No automated lint, type-check, build, or test runs on push/PR.
+   718→
+   719→(c) **ESLint config is permissive** — src/eslint.config.mjs disables nearly every meaningful rule:
+   720→   - `@typescript-eslint/no-explicit-any: off` — allows `any` everywhere (state-store.ts uses `any` extensively)
+   721→   - `@typescript-eslint/no-unused-vars: off` — allows unused variables
+   722→   - `@typescript-eslint/no-non-null-assertion: off` — allows `!` postfix
+   723→   - `react-hooks/exhaustive-deps: off` — disables the most common React bug catcher
+   724→   - `no-unreachable: off`, `no-fallthrough: off` — disables basic JS safety
+   725→   - `no-console: off`, `no-debugger: off` — allows console.log and debugger in production
+   726→   - `prefer-const: off` — allows `let` where `const` would do
+   727→   The only rules NOT disabled are the default Next.js core-web-vitals rules. Effectively, `npm run lint` will pass almost any code.
+   728→
+   729→(d) **No error boundary** — Glob for `src/app/error.tsx` returned nothing. Glob for `ErrorBoundary|getDerivedStateFromError|componentDidCatch` returned nothing. If any component throws during render (e.g. a malformed question with missing options), the entire app crashes to a white screen. Next.js 16 supports `error.tsx` as a file-based error boundary — should add one per route segment.
+   730→
+   731→(e) **No `not-found.tsx` or `loading.tsx`** — Glob returned nothing for either. The app doesn't use Next.js's file-based loading/error conventions.
+   732→
+   733→(f) **No type checking at build time** — `typescript.ignoreBuildErrors: true` in next.config.ts means `next build` does NOT run `tsc`. Combined with `@typescript-eslint/no-explicit-any: off`, the codebase has very weak type safety. Type errors slip through to runtime.
+   734→
+   735→═══════════════════════════════════════════════════════════════
+   736→7. PERFORMANCE OPPORTUNITIES
+   737→═══════════════════════════════════════════════════════════════
+   738→
+   739→(a) **/api/state persists on every request (throttled to 10s)** — src/app/api/state/route.ts:35 calls `persistState(db)` on every GET. The throttle (state-store.ts:60-62, `PERSIST_INTERVAL_MS = 10000`) means only one persist per 10s actually runs. But the persist itself (state-store.ts:64-104) does:
+   740→   - 1 `competitionState.upsert` (1 SQL query)
+   741→   - N `participant.update` queries (one per participant — 30 in seed data)
+   742→   - M `question.update` queries (one per used question — up to 80)
+   743→   That's up to 111 SQL writes per persist. Under high polling (say 20 clients × 1 poll/1.5s = ~13 polls/sec), the throttle ensures only 1 persist/10s, which is fine. But the persist itself is a synchronous burst of 100+ writes — could block the event loop for ~50-100ms. Could be optimized with `db.$transaction([...])` for a single round-trip.
+   744→
+   745→(b) **Polling interval is 1.5s** — src/lib/use-quiz-state.ts:7 `POLL_INTERVAL_MS = 1500`. Every connected client polls /api/state every 1.5s. With 20 clients that's ~13 requests/sec. Each response is the FULL state (participants array + questions array + categories array + buzzLog + settings) — easily 50-150KB JSON. At 13 req/s × 100KB = ~1.3MB/s of outbound bandwidth. For a LAN competition this is fine, but it doesn't scale to internet-facing deployments or 100+ clients.
+   746→   Optimization options:
+   747→   - **Etags / If-None-Match** — server computes a hash of state, client sends it back, server responds 304 if unchanged. Cuts bandwidth by ~95% (most polls return no change).
+   748→   - **Delta sync** — server tracks version numbers per section (participants, questions, etc.) and client only requests changed sections.
+   749→   - **WebSocket push** — re-enable the socket.io mini-service (see 3(b)) for true push notifications; clients only receive data when state changes.
+   750→   - **Long polling** — server holds the request open until state changes, then responds.
+   751→
+   752→(c) **Large component files**:
+   753→   - `AdminDashboard.tsx`: 3198 lines (7 tabs, ~20 sub-components). Should be split into `tabs/OverviewTab.tsx`, `tabs/QuestionsTab.tsx`, etc. Each tab is ~300-500 lines and is independently testable.
+   754→   - `AudienceDisplay.tsx`: 1065 lines (4 view components + main). Could split `views/IdleView.tsx`, `views/QuestionView.tsx`, `views/ScoreboardView.tsx`, `views/WinnerView.tsx`.
+   755→   - `HostPanel.tsx`: 749 lines (3-column layout + sub-components). Could extract `QuestionBank.tsx`, `ActiveQuestion.tsx`, `SchoolStandings.tsx`.
+   756→
+   757→(d) **No next/image** — Grep for `next/image` returned nothing. All images use plain `<img>` tags (e.g. AudienceDisplay.tsx:218, 239, 489; AdminDashboard.tsx:2455, 2890). For local /quiz-images/*.webp files this is fine (they're already optimized WebP). But for user-uploaded logos (base64 data URLs) and background images (arbitrary URLs), there's no lazy-loading, no responsive sizing, no placeholder. The admin's logo preview (AdminDashboard.tsx:2455) renders the full base64 image even when off-screen.
+   758→
+   759→(e) **Mini-service broadcasts ENTIRE state on every change** — mini-services/quiz-sync/index.ts:88-90 `broadcastState()` calls `io.emit('STATE_SYNC', state)` with the full state object. Every socket action triggers a full state broadcast (lines 159, 168, 173, 178, 189, 204, 214, 222, 236, 243, 251, 257, 264, 271, 279, 285, 291, 296, 311). This is the same anti-pattern as the HTTP polling — no deltas. (Moot since the mini-service isn't used, but worth noting if it's ever re-enabled.)
+   760→
+   761→(f) **No memoization in AudienceDisplay** — The view components (IdleView, QuestionView, etc.) are defined as inline functions in AudienceDisplay.tsx. They're not wrapped in `React.memo`, so they re-render on every parent render (every 1.5s poll). For 1065 lines of JSX this is measurable. Could memoize with `React.memo` and proper prop comparison.
+   762→
+   763→(g) **No SWR / React Query** — package.json includes `@tanstack/react-query` (^5.82.0) but it's not used. use-quiz-state.ts uses raw `fetch` in a hand-rolled useEffect. React Query would give free caching, dedup, retry, and stale-while-revalidate.
+   764→
+   765→═══════════════════════════════════════════════════════════════
+   766→8. DATA & CONTENT GAPS
+   767→═══════════════════════════════════════════════════════════════
+   768→
+   769→(a) **Image files in /public/quiz-images/** — 11 files total (10 question images + 1 event banner):
+   770→   - drop.webp (93KB) — referenced by ROUND1_IMAGE[5] (drop, cover, hold on)
+   771→   - earthquake2.webp (209KB) — referenced by ROUND1_IMAGE[1]
+   772→   - event-banner.webp (488KB) — referenced by AudienceDisplay.tsx:239 as the always-shown header banner
+   773→   - fire-exting.webp (141KB) — referenced by ROUND1_IMAGE[0]
+   774→   - fire.webp (199KB) — referenced by ROUND1_IMAGE[4]
+   775→   - firstaid.webp (117KB) — referenced by ROUND1_IMAGE[3]
+   776→   - gobag.webp (167KB) — referenced by ROUND2_IMAGE[1]
+   777→   - helmet.webp (194KB) — referenced by ROUND1_IMAGE[2]
+   778→   - radiation.webp (207KB) — referenced by ROUND2_IMAGE[0]
+   779→   - tsunami.webp (126KB) — referenced by ROUND2_IMAGE[2]
+   780→   - whistle.webp (114KB) — referenced by ROUND1_IMAGE[6]
+   781→   All 10 question image URLs in the seed route resolve to existing files. ✅
+   782→   Note: event-banner.webp is hard-coded in AudienceDisplay.tsx:239 — not configurable via settings. If the user wants a different banner, they'd have to swap the file.
+   783→
+   784→(b) **Schema fields defined but never populated by seed**:
+   785→   - `Question.tagalog` (schema.prisma:37) — IS populated by seed for some questions (CSV has a `tagalog` column; hard-coded image/oral questions have `tagalog` set). ✅
+   786→   - `Question.explanation` (schema.prisma:42) — IS populated for hard-coded image/oral questions but NOT for CSV-imported text questions unless the CSV has an explanation column. ⚠️
+   787→   - `Participant.school` (schema.prisma:58, in Participant type as `school: string | null` types.ts:35) — NOT populated by seed. Seed only sets `name`, `team`, `color`, `order` (seed/route.ts:240-244). The `school` field is in the schema but the seed doesn't use it. The groupBySchool function falls back to `team` first anyway, so this is harmless but the field is dead.
+   788→   - `Participant.photoDataUrl` (types.ts:39) — NOT in the Prisma schema at all! It's in the TypeScript type but there's no DB column for it. This means photos are only persisted client-side (via settings), never in the DB. ⚠️ Schema/type mismatch.
+   789→   - `ScoreHistory` model (schema.prisma:67-77) — NEVER populated. Dead table. See (1)(f).
+   790→   - `User` model (schema.prisma:12-19) — defined with username/password/role but NEVER used. No auth system exists. The seed route doesn't create any users. Dead table. ⚠️
+   791→   - `Settings` model (schema.prisma:98-101) — key/value store, NEVER used. Settings are persisted client-side via localStorage (settings.ts:11-38). The DB Settings table is dead. ⚠️
+   792→   - `CompetitionState.timerEndsAt` (schema.prisma:91) — IS in the schema but the state-store's persistState (state-store.ts:67-80) does NOT save `timerEndsAt`. On restore, timerEndsAt is not recovered. This is intentional (the timer is never restored as running) but the field is dead schema.
+   793→   - `CompetitionState.currentQuestionId` (schema.prisma:86) — in schema but NEVER written. The current question lives in memory only; on restart, currentQuestion is null. ⚠️
+   794→   - `CompetitionState.winnerId` (schema.prisma:94) — in schema but NEVER written. Same: winner is in-memory only.
+   795→
+   796→(c) **No archive/history model** — There's no Prisma model for "past competitions" or "competition sessions". Once RESET_COMPETITION runs, the only trace is the buzzLog (which is also wiped) and whatever was persisted to CompetitionState (overwritten in place). To archive a competition, the user must manually export JSON/PDF before resetting.
+   797→
+   798→═══════════════════════════════════════════════════════════════
+   799→9. DEPLOYMENT & OPS
+   800→═══════════════════════════════════════════════════════════════
+   801→
+   802→(a) **start-quiz-bee.sh** (Linux/Mac) — 87 lines. Detects `bun` or `node`, checks for `.next/standalone` (production) vs `package.json` (dev), binds to `0.0.0.0:3000`, detects LAN IP via `hostname -I` or `ifconfig`, prints URLs for all 4 roles. Complete and well-documented. ✅ One gap: doesn't run `prisma db push` or seed automatically — assumes the DB is already set up.
+   803→
+   804→(b) **start-quiz-bee.bat** (Windows) — 82 lines. Equivalent to the shell script. Uses `ipconfig | findstr IPv4` for LAN IP detection. Complete. ✅ Same gap: no auto-DB setup.
+   805→
+   806→(c) **OFFLINE-LAN-SETUP.md** — 421 lines. Comprehensive guide covering: hardware requirements, Node.js install (Win/Mac/Linux), build steps, network setup (3 options: portable router, mobile hotspot, venue Wi-Fi), server start, device connection, competition flow, troubleshooting, firewall config (Win/Mac/Linux), crash recovery, quick reference card, FAQ. Excellent quality. ✅
+   807→   One inaccuracy: it says "Real-time sync: HTTP polling (1.5s)" (line 56) — correct. But the README.md still advertises Socket.io. Doc inconsistency.
+   808→
+   809→(d) **No Dockerfile** — Not found. For a self-contained Next.js standalone server, a Dockerfile would be trivial (~10 lines). Would simplify deployment to NAS, Synology, k8s, etc.
+   810→
+   811→(e) **No docker-compose.yml** — Not found.
+   812→
+   813→(f) **No health check endpoint** — There's no `/api/health` or `/healthz`. The closest is GET /api/state (returns 200 if the server and DB are up). For Docker/PM2 health checks, a dedicated lightweight endpoint would be better.
+   814→
+   815→(g) **No structured logging** — Only `console.log` / `console.error` (see (1)(i)). No winston, pino, or structured JSON logging. No request IDs. No log levels. dev.log and server.log files are created by `tee` in package.json scripts (lines 6, 8) but they're just stdout dumps.
+   816→
+   817→(h) **.env contains only DATABASE_URL** — `/home/z/my-project/.env` is one line: `DATABASE_URL=file:/home/z/my-project/db/custom.db`. No `.env.example` documenting other potentially-needed vars:
+   818→   - `PORT` (used by start scripts, defaults to 3000)
+   819→   - `HOSTNAME` (used by start scripts, defaults to 0.0.0.0)
+   820→   - `NODE_ENV` (not set anywhere; start scripts assume production)
+   821→   - `API_BASE` (used by mini-services/quiz-sync/index.ts:12, defaults to http://localhost:3000)
+   822→   - `NEXT_PUBLIC_*` — none used, but if auth is added, would need a `NEXT_PUBLIC_API_URL` or similar.
+   823→
+   824→(i) **Caddyfile exists** — port 81 reverse proxy with a `@transform_port_query` handler that forwards to `localhost:{query.XTransformPort}` — appears to be a sandbox-specific proxy, not a production config. Not documented in OFFLINE-LAN-SETUP.md.
+   825→
+   826→(j) **No PM2 ecosystem file** — OFFLINE-LAN-SETUP.md mentions PM2 (lines 221-233) but there's no `ecosystem.config.js`. Users have to construct the PM2 command manually.
+   827→
+   828→═══════════════════════════════════════════════════════════════
+   829→10. DOCUMENTATION GAPS
+   830→═══════════════════════════════════════════════════════════════
+   831→
+   832→(a) **No CONTRIBUTING.md** — Not found. No guidance for contributors on setup, coding standards, PR process, commit message conventions.
+   833→
+   834→(b) **No CHANGELOG.md** — Not found. No record of what changed between versions. The package.json version is `0.2.0` but there's no history.
+   835→
+   836→(c) **No Architecture Decision Records (ADRs)** — Not found. No `docs/adr/` directory. Key decisions (why HTTP polling over socket.io, why in-memory state with SQLite backup, why school-based scoring, why no auth) are undocumented except in inline code comments.
+   837→
+   838→(d) **No LICENSE file** — Despite the README badge claiming MIT, there's no LICENSE file in the repo root. Legally, this means the code is "all rights reserved" by default — the MIT badge is misleading.
+   839→
+   840→(e) **No CODE_OF_CONDUCT.md or SECURITY.md** — Not found.
+   841→
+   842→(f) **README.md inaccuracies** — The README (head confirmed via `head -20`) advertises:
+   843→   - `![Socket.io](…RealTime-Socket.io-black)` badge — but the app uses HTTP polling, NOT Socket.io. The mini-services/quiz-sync socket.io server exists but is unused.
+   844→   This mismatch should be fixed.
+   845→
+   846→(g) **Code comments are sparse in large files** — state-store.ts and types.ts have good section comments (the `/* =========== */` blocks). But:
+   847→   - AdminDashboard.tsx (3198 lines) has minimal comments — the SettingsTab in particular has 13+ settings fields with no explanation of which are wired up.
+   848→   - AudienceDisplay.tsx (1065 lines) has section comments for each view but no explanation of the data flow or the effect-handling logic.
+   849→   - The school-grouping logic in types.ts:54-66 has a comment but doesn't explain WHY the fallback chain is `team → school → name` (it's because the seed data uses `team` as the school identifier).
+   850→   - The image-identification phase logic in state-store.ts:233-238 has a good inline comment explaining the disabled image phase, but the SKIP_IMAGE_PHASE handler (line 241) doesn't note that it's dead code.
+   851→
+   852→(h) **No API documentation** — No OpenAPI/Swagger spec, no `docs/api.md`. The 8 API routes (action, state, categories, questions, participants, competition, import-export, seed) are only documented by their TypeScript signatures.
+   853→
+   854→(i) **No component documentation** — No Storybook, no `docs/components.md`. The 4 main panels (HostPanel, ModeratorPanel, AdminDashboard, AudienceDisplay) and their sub-components are undocumented.
+   855→
+   856→(j) **agent-ctx/ and skills/ directories** — These contain agent-workflow artifacts (4 task briefings in agent-ctx/, a skills/ directory at repo root). They're not part of the app but live alongside source code. Should be moved to `/docs/agent-ctx/` or excluded via `.gitignore` if they're not meant to be shared.
+   857→
+   858→═══════════════════════════════════════════════════════════════
+   859→PRIORITIZED ROADMAP RECOMMENDATIONS
+   860→═══════════════════════════════════════════════════════════════
+   861→
+   862→HIGH IMPACT (security & correctness):
+   863→1. Add server-side auth/PIN check to /api/action and /api/state (currently anyone on the LAN can reset/wipe the competition).
+   864→2. Add zod validation to ALL API routes (categories, questions, participants, competition, import-export, seed).
+   865→3. Wire up the buzz-in workflow OR remove MARK_CORRECT/MARK_WRONG/BUZZ_IN/CLEAR_BUZZ from state-store and emit-compat. Currently 4 dead action handlers + dead UI prompt ("Use Moderator panel to score").
+   866→4. Add an error.tsx boundary at src/app/error.tsx (and ideally per-route-segment).
+   867→5. Remove or implement the 13 orphaned AppSettings fields (hideEventTitle, pointsEasy/Average/Difficult, fastestBonus, imagePhaseDuration, requireModeratorConfirmation, lockHostUntilConfirmed, numberOfRounds, questionsPerRound, roundNames, clincherEnabled, showScoreboardBetween, showTeamPhotos).
+   868→6. Re-enable TypeScript build errors (next.config.ts:6) — currently shipping with no type safety net.
+   869→7. Add Undo button to ModeratorPanel (last scoring action reversal).
+   870→8. Add LICENSE file (README claims MIT but no LICENSE exists).
+   871→
+   872→MEDIUM IMPACT (architecture & performance):
+   873→9. Split AdminDashboard.tsx (3198 lines) into tab files.
+   874→10. Add ETag/304 support to /api/state to cut polling bandwidth.
+   875→11. Switch SQLite to WAL mode for concurrent-write safety.
+   876→12. Adopt `prisma migrate dev` instead of `prisma db push` for proper migration history.
+   877→13. Add `next/image` for user-uploaded logos and background images.
+   878→14. Add a `/api/health` endpoint for Docker/PM2 health checks.
+   879→15. Add a Dockerfile and docker-compose.yml.
+   880→16. Add unit tests for state-store dispatch, groupBySchool, CSV parser.
+   881→17. Re-enable reactStrictMode and fix any double-render bugs it surfaces.
+   882→18. Add structured logging (pino or winston) with request IDs.
+   883→
+   884→LOW IMPACT (polish & docs):
+   885→19. Remove dead mini-services/quiz-sync/ OR re-enable it for push-based real-time.
+   886→20. Remove dead src/lib/socket.ts and src/lib/sync-server.ts stubs.
+   887→21. Remove dead ScoreHistory, User, and Settings Prisma models (or implement them).
+   888→22. Remove the SKIP_IMAGE_PHASE button from HostPanel (unreachable).
+   889→23. Add CONTRIBUTING.md, CHANGELOG.md, SECURITY.md.
+   890→24. Fix README.md Socket.io badge (app uses HTTP polling).
+   891→25. Add aria-live regions and role="status" to AudienceDisplay for screen readers.
+   892→26. Add keyboard shortcuts to HostPanel (Space=start/pause, R=reveal, C=clear).
+   893→27. Add colorblind-safe timer warning (icon/shape in addition to color).
+   894→28. Document ADRs for key decisions.
+   895→29. Move agent-ctx/ and skills/ to /docs/ or .gitignore them.
+   896→30. Add a tie-breaker / clincher round UI flow.
+   897→31. Add past-competition archive (write ScoreHistory rows on each scoring action).
+   898→
+   899→---
+   900→Task ID: ADMIN-CLEANUP
+   901→Agent: general-purpose
+   902→Task: Remove orphaned settings UI + rename buzz log in AdminDashboard
+   903→
+   904→Work Log:
+   905→- Edited /home/z/my-project/src/components/quiz/AdminDashboard.tsx (only file touched)
+   906→- Removed controls referencing deleted AppSettings fields:
+   907→  - imagePhaseDuration input (Timer Settings section)
+   908→  - pointsEasy / pointsAverage / pointsDifficult inputs ("Points for Correct Answer" block in Scoring Rules)
+   909→  - fastestBonus input (Scoring Rules)
+   910→  - Entire "Round Configuration" AccordionSection: numberOfRounds input, questionsPerRound input, roundNames map; KEPT clincherEnabled toggle and moved it into the Scoring Rules section
+   911→  - showScoreboardBetween toggle (Display Settings)
+   912→  - showTeamPhotos toggle (Display Settings)
+   913→  - requireModeratorConfirmation toggle (System Settings)
+   914→  - lockHostUntilConfirmed toggle (System Settings)
+   915→  - const roundCount = Math.max(1, Math.min(20, settings.numberOfRounds || 1)) helper (no longer referenced)
+   916→- Updated section subtitles to reflect remaining content:
+   917→  - Scoring Rules subtitle: "Deductions, clincher & negative scores"
+   918→  - Display Settings subtitle: "Audience font, theme, confetti & sound"
+   919→  - System Settings subtitle: "Session PIN & danger zone"
+   920→  - Settings intro paragraph: dropped "rounds" word
+   921→- Renamed "Live Buzz Log" → "Scoring Activity Log" (heading + section comment)
+   922→- Renamed subtitle "Real-time buzz events" → "Real-time scoring actions"
+   923→- Renamed empty state "No buzz events yet." → "No scoring actions yet."
+   924→- Rewrote log entry badge logic to track scoring deltas:
+   925→  - e.correct === true  → emerald badge "+{e.points}"
+   926→  - e.correct === false → red badge "{e.points}" (shows negative number)
+   927→  - e.correct === null  → slate badge "0"
+   928→- Rewrote right-hand points column: +N (green) / -N (red) / 0 (slate)
+   929→- Kept the "Clear Log" button + emit.clearBuzzLog() call (action still exists in emit-compat)
+   930→- Updated user-facing labels in import/export/backup & danger zone:
+   931→  - "Clear Buzz Log" button → "Clear Activity Log"
+   932→  - confirm() prompts "Clear all buzz log entries?" → "Clear all activity log entries?" (both inline and handleClearBuzzLog)
+   933→  - notify text "Buzz log cleared" → "Activity log cleared"
+   934→  - Backup preview stat label "Buzz Events" → "Scoring Events"
+   935→- Left code identifiers (buzzLog, clearBuzzLog, handleClearBuzzLog, exportBuzzLogCSV) untouched as instructed
+   936→
+   937→Stage Summary:
+   938→- All 14 removed AppSettings fields are no longer referenced anywhere in AdminDashboard.tsx (grep confirms zero matches for pointsEasy|pointsAverage|pointsDifficult|fastestBonus|imagePhaseDuration|requireModeratorConfirmation|lockHostUntilConfirmed|numberOfRounds|questionsPerRound|roundNames|showScoreboardBetween|showTeamPhotos|hideEventTitle|eventTitle|eventSubtitle).
+   939→- clincherEnabled toggle preserved and relocated into Scoring Rules section.
+   940→- All other functionality (Overview dashboard, Categories/Questions/Participants CRUD tabs, import/export, backup preview, danger zone, sticky save bar) untouched.
+   941→- `bun run lint` passes clean: exit code 0, no errors.
+   942→
+   943→---
+   944→Task ID: SPLIT-ADMIN
+   945→Agent: general-purpose
+   946→Task: Split AdminDashboard.tsx into tab files
+   947→
+   948→Work Log:
+   949→- Created `src/components/quiz/admin/shared.tsx` (112 lines): extracted `SectionHeader`, `ModalShell`, `FieldLabel`, `PremiumInput`, `PremiumTextarea`, `PremiumSelect` — helpers used by multiple tab files and modals.
+   950→- Created `src/components/quiz/admin/OverviewTab.tsx` (279 lines): extracted `OverviewTab` + `StatusRow` (live leaderboard, competition status, scoring activity log).
+   951→- Created `src/components/quiz/admin/CategoriesTab.tsx` (156 lines): extracted `CategoriesTab` + `CategoryModal`.
+   952→- Created `src/components/quiz/admin/QuestionsTab.tsx` (422 lines): extracted `QuestionsTab` + `QuestionModal` (filter row, type/difficulty/points selectors, MC editor).
+   953→- Created `src/components/quiz/admin/ParticipantsTab.tsx` (585 lines): extracted `ParticipantsTab` + `SortChip` + `ParticipantModal` + `ImportCSVModal` + the `PARTICIPANT_EXTRA_KEY` localStorage helpers and `SortKey`/`SortDir` types.
+   954→- Created `src/components/quiz/admin/CompetitionTab.tsx` (236 lines): extracted `CompetitionTab` (title/subtitle, live controls, round control, display options).
+   955→- Created `src/components/quiz/admin/SettingsTab.tsx` (703 lines): extracted `SettingsTab` + its local `AccordionSection` and `Toggle` helpers (branding, timer, scoring, display, advanced display, system, settings backup, sticky save bar).
+   956→- Created `src/components/quiz/admin/ImportExportTab.tsx` (458 lines): extracted `DataTab` + `PreviewStat` (export/reports, backup/restore, JSON import/export, bulk CSV participant import, restore backup modal).
+   957→- Edited `src/components/quiz/AdminDashboard.tsx`: replaced all 7 inline tab implementations with `<OverviewTab/>`, `<CategoriesTab/>`, `<QuestionsTab/>`, `<ParticipantsTab/>`, `<CompetitionTab/>`, `<SettingsTab/>`, `<DataTab/>` imports. Kept the main shell: header, sidebar nav + Quick Actions, `PinGate`, `useQuizState`, `notify` toast callback, `Tab` type. Kept local helpers `PremiumToast` and `NavBtn` in the main file since they are only used by the shell.
+   958→
+   959→Stage Summary:
+   960→- AdminDashboard.tsx line count: **3058 → 200** (~93% reduction).
+   961→- 8 new files created under `src/components/quiz/admin/` (1 shared + 7 tab files).
+   962→- Public API unchanged: `src/components/quiz/AdminDashboard.tsx` still exports named `AdminDashboard`; `src/app/page.tsx` import `import { AdminDashboard } from '@/components/quiz/AdminDashboard'` continues to work.
+   963→- `bun run lint` passes clean (exit 0).
+   964→- Dev server (`/home/z/my-project/dev.log`) shows successful page compiles (`GET / 200`, `GET /api/state 200`). Only pre-existing Prisma SQLite WAL-mode errors remain in the log — those are unrelated to this refactor (database-level, existed before).
+   965→- No behavior, styling, or logic changes — pure mechanical extraction.
+   966→
+   967→---
+   968→Task ID: SPLIT-AUDIENCE
+   969→Agent: general-purpose
+   970→Task: Split AudienceDisplay.tsx into view files
+   971→
+   972→Work Log:
+   973→- Created src/components/quiz/audience/shared.tsx — exports CIRCUMFERENCE, fontSizeClasses, medalColors (shared constants/helpers)
+   974→- Created src/components/quiz/audience/IdleView.tsx — IdleView component (standby screen, logo via next/image, event banner)
+   975→- Created src/components/quiz/audience/QuestionView.tsx — QuestionView component (oral/text/image branching, 2×2 answer grid with center timer, image-in-card rendering, explanation card, buzzed-contestant indicator). Imports CIRCUMFERENCE + fontSizeClasses from ./shared, OPTION_LETTERS from @/lib/types
+   976→- Created src/components/quiz/audience/ScoreboardView.tsx — ScoreboardView component (podium: 1st featured, 2nd/3rd inline, rest in 3-column grid). Imports medalColors from ./shared, groupBySchool from @/lib/types
+   977→- Created src/components/quiz/audience/WinnerView.tsx — WinnerView component (tie detection + champion reveal with top-3 students). Imports groupBySchool from @/lib/types
+   978→- Edited src/components/quiz/AudienceDisplay.tsx — replaced inline IdleView/QuestionView/ScoreboardView/WinnerView/fontSizeClasses/CIRCUMFERENCE definitions with imports from ./audience/*; trimmed lucide-react imports to only Layers, Zap, Maximize2, Minimize2 (icons used by the shell); removed now-unused OPTION_LETTERS/groupBySchool/CompetitionState/Participant imports. Main shell (useQuizState hook, fullscreen toggle, header, particle/confetti effects, custom CSS injection, theme handling, next/image logo + background) preserved unchanged. Public named export `AudienceDisplay` kept identical; page.tsx import path `@/components/quiz/AudienceDisplay` still resolves.
+   979→
+   980→Stage Summary:
+   981→- AudienceDisplay.tsx: 1069 → 296 lines (shell only). New view files total ~802 lines (IdleView 43, QuestionView 384, ScoreboardView 216, WinnerView 140, shared 19). Behavior/styling/logic unchanged — pure mechanical extraction.
+   982→- Recent edits preserved exactly: next/image (`Image`) used for logo + background image in the shell, and for the IdleView logo; image-identification question view still hides question text/Tagalog (shows "Identify the image…" caption). QuestionView uses plain <img> for the question image-in-card exactly as before.
+   983→- `bun run lint` → exit 0 (clean). No errors introduced.
+   984→- Dev server (port 3000) auto-recompiled successfully after edits: `GET / 200` with `✓ Compiled` (no AudienceDisplay/audience-related compile errors). Pre-existing Prisma SQLite WAL errors in dev.log are from /api/seed and unrelated to this refactor.
+   985→
+   986→---
+   987→Task ID: SPLIT-HOST
+   988→Agent: general-purpose
+   989→Task: Split HostPanel.tsx into subcomponents
+   990→
+   991→Work Log:
+   992→- Created `src/components/quiz/host/shared.tsx` — exports `TIMER_OPTIONS`, `ROUNDS`, and `RoundDef` type (module-level constants lifted out of the component for reuse).
+   993→- Created `src/components/quiz/host/Header.tsx` — extracts the floating top navigation header (exit button, brand, round badge, timer duration selector, connection badge).
+   994→- Created `src/components/quiz/host/ActiveQuestion.tsx` — extracts `ActiveQuestion` (selected-question preview with image/oral handling + answer reveal) and `EmptyActive` (placeholder shown when no question is selected).
+   995→- Created `src/components/quiz/host/RoundSelector.tsx` — extracts the round selector buttons + tie-detection banner.
+   996→- Created `src/components/quiz/host/QuestionBank.tsx` — extracts the left column (round selector via `RoundSelector`, current round header, progress bar, search box, round-filtered question list).
+   997→- Created `src/components/quiz/host/SchoolStandings.tsx` — extracts the right column (school-grouped leaderboard + Scoreboard / Declare Winner toggles).
+   998→- Edited `src/components/quiz/HostPanel.tsx` — replaced the inline sub-component definitions and JSX columns with imports from `./host/*`. Kept the main shell intact: `useQuizState` hook, `makeEmit`, `useState` for search/timerDur/selectedQuestion, `useMemo` for schoolScores/filteredQuestions, tie detection (`hasTie`, `clincherAvailable`), `activeRound`/`currentRoundDef` derivation, `getTimerForQuestion`, `roundQuestions`/`askedCount`/`remainingCount`, `useTimerBeeps`, the 3-column layout, the Preview-vs-Live status banner, the controls (Show Question / Start Timer / Pause / Stop / Reveal / Clear), the timer status card, and the Scoreboard / Declare Winner / Back-to-Idle toggles. The named export `HostPanel` is preserved.
+   999→
+  1000→Stage Summary:
+  1001→- Line count: `HostPanel.tsx` went from 718 → 252 lines (in the 250–350 target range). Total across the new `host/` files: 644 lines (Header 52, ActiveQuestion 202, RoundSelector 70, QuestionBank 199, SchoolStandings 91, shared 30). Behavior, styling, and logic are unchanged — pure mechanical extraction. The 5th "Clincher" round, tie-detection banner, and removal of the buzz-in / image-phase banners are all preserved exactly.
+  1002→- Lint: `bun run lint` exits 0 (clean).
+  1003→- Dev server: `✓ Compiled in 477ms`, `GET / 200 in 245ms` after edits (from `dev.log` tail). The Prisma `WAL mode` errors in the log are pre-existing and unrelated to this refactor.
+  1004→
+  1005→---
+  1006→Task ID: HOST-POLL
+  1007→Agent: general-purpose
+  1008→Task: Add poll creation UI + QR code to HostPanel
+  1009→
+  1010→Work Log:
+  1011→- Created src/components/quiz/host/PollPanel.tsx — host-side audience poll management UI with three modes driven entirely by `state.currentPoll`:
+  1012→  - No poll: create-poll form (question input + 4 option inputs A/B/C/D + Start Poll button → `emit.startPoll(question, options)`)
+  1013→  - Active poll: question header + QR code card (using `QRCodeSVG` from `qrcode.react` encoding `${window.location.origin}/#poll`, white background, 180px, level M) + URL text below QR + live results card (per-option percentage + vote count + progress bar with purple/pink gradient for the leading option and blue/cyan for others) + total votes + End Poll button (`emit.endPoll()`) + Clear Poll button (`emit.clearPoll()`)
+  1014→  - Ended poll (`active === false`): same results view + "Final" badge + Clear Poll button only
+  1015→  - Uses `useQuizState()` + `makeEmit(rawEmit)` per task spec; matches existing dark glassmorphism (`qb-glass`, `qb-bg-card`, `qb-border-default`, `PremiumButton`, `Badge`)
+  1016→  - Reads `window.location.origin` inline in render (no useEffect/setState) to satisfy the `react-hooks/set-state-in-effect` lint rule; safe because the URL only renders after the client fetches state and a poll is active, so no hydration mismatch
+  1017→  - Filters blank options before calling `startPoll` (host can submit 2-4 options); requires ≥2 filled options + a question to enable Start
+  1018→
+  1019→- Edited src/components/quiz/HostPanel.tsx — integrated PollPanel via a clean tabbed center column:
+  1020→  - Added `BarChart3` to lucide-react imports and imported `PollPanel`
+  1021→  - Added `centerTab` state (`'controls' | 'poll'`, default `'controls'`) and `pollActive` derived flag
+  1022→  - Added a glass tab switcher pill at the top of the center `<main>` with two buttons ("Question Controls" with Eye icon, "Audience Poll" with BarChart3 icon); the poll tab shows a pulsing emerald dot when a poll is active
+  1023→  - When `centerTab === 'poll'`, renders `<PollPanel />` instead of the existing EmptyActive/active-question content (existing content unchanged when on the controls tab — no behavior change)
+  1024→
+  1025→Stage Summary:
+  1026→- Built the host's audience poll management panel and integrated it as a second tab in the HostPanel center column. The host can now create a poll (question + up to 4 options), display a scannable QR code linking to `/#poll`, watch live vote counts/percentages update in real time, and end or clear the poll — all without leaving the host panel.
+  1027→- `bun run lint` passes clean (0 errors, 61 pre-existing `no-explicit-any` warnings in other files — none in PollPanel.tsx or HostPanel.tsx).
+  1028→- `bunx tsc --noEmit` passes clean (exit 0).
+  1029→- Only the two permitted files were touched: created `src/components/quiz/host/PollPanel.tsx` and edited `src/components/quiz/HostPanel.tsx`. No other files modified.
+  1030→- Note: the dev server (port 3000) was not running during this task, so dev.log was not used to verify runtime compilation; correctness was verified via lint + tsc only.
+  1031→
+  1032→---
+  1033→Task ID: MOBILE-MODERATOR
+  1034→Agent: general-purpose
+  1035→Task: Enhance ModeratorPanel for mobile
+  1036→
+  1037→Work Log:
+  1038→- Read /home/z/my-project/worklog.md (prior context) and /home/z/my-project/src/components/quiz/ModeratorPanel.tsx (the file to edit). Also read shared.tsx, layout.tsx, eslint.config.mjs, tsconfig.json, and package.json for context on existing styling helpers, PWA viewport config, lint rules, and TS strictness.
+  1039→- Edited src/components/quiz/ModeratorPanel.tsx only — added mobile-first responsive improvements without touching desktop layout, scoring logic, or any other file:
+  1040→  - **Touch-friendly preset buttons**: ±point buttons now use `py-2.5 lg:py-1.5` (more vertical padding on mobile, compact on desktop) and `text-sm lg:text-[11px]` (larger text on mobile, original size on desktop). Added `min-h-[44px] lg:min-h-0` to meet the 44px minimum tap target on mobile while preserving the desktop height. Both positive (+25…+200) and negative (-25…-200) button rows updated identically.
+  1041→  - **Sticky mobile standings bar**: Added an `lg:hidden fixed bottom-0 left-0 right-0 z-30` glass bar pinned to the viewport bottom showing the top-3 schools (rank medal color, school color dot, truncated name, score) in a horizontally-scrollable row. Uses `paddingBottom: max(0.5rem, env(safe-area-inset-bottom))` to respect iPhone home-indicator insets. Both `<main>` and `<aside>` got `pb-24 lg:pb-5` / `pb-24 lg:pb-4` so the sticky bar doesn't cover the last scoring row or the last leaderboard row on mobile.
+  1042→  - **PWA install banner**: Added a `lg:hidden` banner above the header that renders when `beforeinstallprompt` has fired and the moderator hasn't dismissed it. The event is stored in state and `prompt()` is called on the Install button click (async handler with try/catch for browsers that reject off-gesture). Dismissal is persisted to `localStorage` under `mod-install-dismissed`. The banner auto-hides on `appinstalled`. Install + dismiss buttons both meet the 44px minimum height.
+  1043→  - **Offline badge in header**: Added a red `WifiOff` badge in the header (next to the existing `ConnectionBadge`) that appears only when `navigator.onLine === false`. This is a distinct signal from the socket ConnectionBadge — it tells the moderator that scoring isn't being received even while the socket tries to reconnect. The text "Offline" is hidden on very narrow screens (`hidden sm:inline`) to save horizontal space; the icon always shows.
+  1044→  - **Larger mobile score display**: The per-school score in each `SchoolScoringRow` went from `text-xl` to `text-2xl lg:text-xl` so the number is more prominent on phones while remaining identical on desktop. Score is already right-aligned via the `flex-1` sibling.
+  1045→  - **Online/offline subscription via `useSyncExternalStore`**: Rather than `useState` + `useEffect` (which trips the `react-hooks/set-state-in-effect` lint rule), `isOnline` is read through `useSyncExternalStore` with a `subscribeOnline` function (adds/removes `online`/`offline` window listeners), a `getOnlineSnapshot` returning `navigator.onLine`, and a `getServerOnlineSnapshot` returning `true` for SSR. This is the React 18+ recommended pattern and handles the SSR/hydration boundary correctly.
+  1046→  - **Install-dismissed state via lazy `useState` initializer**: `installDismissed` is initialized by reading `localStorage` inside a lazy `useState(() => …)` initializer (guarded with `typeof window === 'undefined'`), so there's no synchronous `setState` call in the install `useEffect`. The effect now only registers `beforeinstallprompt` / `appinstalled` listeners — setState happens inside the event handlers (which run later, not synchronously in the effect body) so the lint rule is satisfied.
+  1047→  - **No `user-select: none`**: Verified the existing component (and my additions) don't add any `select-none` or `user-select: none` that would block the filter input. The only `select-none` usages in the repo are in shadcn UI primitives (`label.tsx`, `menubar.tsx`, etc.), none of which affect the moderator filter input.
+  1048→- Did NOT change the desktop layout — all responsive classes are paired with `lg:` overrides that restore the original sizes/positions on large screens. Did NOT change any scoring logic, preset values, emit calls, undo logic, or the leaderboard aside content.
+  1049→
+  1050→Stage Summary:
+  1051→- ModeratorPanel is now usable as a mobile companion app: 44px-min tap targets on all preset buttons, larger score numerals, a sticky bottom top-3 standings bar, an Install-App banner driven by `beforeinstallprompt` (with localStorage-backed dismissal), and an Offline badge in the header driven by `navigator.onLine`. Desktop layout is byte-identical to before (all changes are gated behind `lg:` overrides or `lg:hidden`).
+  1052→- `bun run lint` exits 0 (0 errors, 61 pre-existing `no-explicit-any` warnings — none in ModeratorPanel.tsx). Initial lint run flagged 2 `react-hooks/set-state-in-effect` errors from the first draft (synchronous `setState` in the online + install effects); resolved by switching `isOnline` to `useSyncExternalStore` and reading `installDismissed` via a lazy `useState` initializer so no `setState` runs synchronously in any effect body.
+  1053→- `bunx tsc --noEmit` exits 0 (clean). The `BeforeInstallPromptEvent` interface is declared locally because it's not in standard `lib.dom.d.ts`.
+  1054→- Dev server (port 3000) was not restarted. `dev.log` shows `✓ Compiled in 220s` followed by `GET / 200 in 305ms` — no compile errors after the edits.
+  1055→- Only `src/components/quiz/ModeratorPanel.tsx` was modified; no other files touched.
+  1056→

@@ -1,0 +1,819 @@
+     1→     1→'use client'
+     2→     2→
+     3→     3→import { useState, useCallback } from 'react'
+     4→     4→import {
+     5→     5→  Settings, Layers, FileQuestion, Users, Trophy, Database, Download, Upload,
+     6→     6→  Plus, Pencil, Trash2, Check, X, Crown, Play, Pause, Square, RotateCcw,
+     7→     7→  BarChart3, Save, AlertTriangle,
+     8→     8→} from 'lucide-react'
+     9→     9→import { ExitButton } from './shared'
+    10→    10→import { useQuizState } from '@/lib/use-quiz-state'
+    11→    11→import { makeEmit } from '@/lib/emit-compat'
+    12→    12→import { sound } from '@/lib/sound'
+    13→    13→import { CONTESTANT_COLORS, OPTION_LETTERS, POINT_PRESETS } from '@/lib/types'
+    14→    14→import type { Category, Participant, Question } from '@/lib/types'
+    15→    15→
+    16→    16→type Tab = 'overview' | 'categories' | 'questions' | 'participants' | 'competition' | 'data'
+    17→    17→
+    18→    18→export function AdminDashboard({ onExit }: { onExit: () => void }) {
+    19→    19→  const { state, connected, emit: rawEmit } = useQuizState()
+    20→    20→  const emit = makeEmit(rawEmit)
+    21→    21→  const [tab, setTab] = useState<Tab>('overview')
+    22→    22→  const [toast, setToast] = useState<{ msg: string; type: 'info' | 'success' | 'error' } | null>(null)
+    23→    23→
+    24→    24→  const notify = useCallback((msg: string, type: 'info' | 'success' | 'error' = 'info') => {
+    25→    25→    setToast({ msg, type })
+    26→    26→    setTimeout(() => setToast(null), 2500)
+    27→    27→  }, [])
+    28→    28→
+    29→    29→  return (
+    30→    30→    <div className="min-h-screen flex flex-col">
+    31→    31→      <header className="qb-bg-card border-b qb-border-default px-5 py-3 flex items-center gap-4 flex-shrink-0">
+    32→    32→        <ExitButton onExit={onExit} />
+    33→    33→        <div className="flex items-center gap-2">
+    34→    34→          <Settings className="w-5 h-5" style={{ color: '#BD93F9' }} />
+    35→    35→          <span className="font-display font-bold text-base" style={{ color: '#BD93F9' }}>GAME MASTER · ADMIN</span>
+    36→    36→        </div>
+    37→    37→        <div className="flex-1" />
+    38→    38→        <div className="flex items-center gap-1.5 text-xs">
+    39→    39→          <span className={`w-2 h-2 rounded-full ${connected ? 'bg-green-400' : 'bg-red-400'} animate-pulse`} />
+    40→    40→          <span className={connected ? 'qb-text-green' : 'qb-text-red'}>{connected ? 'Live' : 'Offline'}</span>
+    41→    41→        </div>
+    42→    42→      </header>
+    43→    43→
+    44→    44→      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[220px_1fr] overflow-hidden">
+    45→    45→        {/* Sidebar */}
+    46→    46→        <nav className="qb-bg-panel border-r qb-border-default p-3 space-y-1 overflow-y-auto">
+    47→    47→          <NavBtn icon={BarChart3} label="Dashboard" active={tab === 'overview'} onClick={() => setTab('overview')} />
+    48→    48→          <NavBtn icon={Layers} label="Categories" active={tab === 'categories'} onClick={() => setTab('categories')} />
+    49→    49→          <NavBtn icon={FileQuestion} label="Questions" active={tab === 'questions'} onClick={() => setTab('questions')} />
+    50→    50→          <NavBtn icon={Users} label="Participants" active={tab === 'participants'} onClick={() => setTab('participants')} />
+    51→    51→          <NavBtn icon={Trophy} label="Competition" active={tab === 'competition'} onClick={() => setTab('competition')} />
+    52→    52→          <NavBtn icon={Database} label="Import / Export" active={tab === 'data'} onClick={() => setTab('data')} />
+    53→    53→          <div className="pt-3 mt-3 border-t qb-border-default">
+    54→    54→            <div className="text-[10px] uppercase tracking-widest qb-text-muted px-3 mb-2">Quick Actions</div>
+    55→    55→            <button
+    56→    56→              onClick={() => { sound.click(); emit.setStatus('RUNNING'); notify('Competition started', 'success') }}
+    57→    57→              className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-xs font-semibold hover:qb-bg-card transition-colors qb-text-green"
+    58→    58→            >
+    59→    59→              <Play className="w-3.5 h-3.5" /> Start Competition
+    60→    60→            </button>
+    61→    61→            <button
+    62→    62→              onClick={() => { sound.click(); emit.setStatus('PAUSED'); notify('Competition paused', 'info') }}
+    63→    63→              className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-xs font-semibold hover:qb-bg-card transition-colors qb-text-gold"
+    64→    64→            >
+    65→    65→              <Pause className="w-3.5 h-3.5" /> Pause
+    66→    66→            </button>
+    67→    67→            <button
+    68→    68→              onClick={() => { if (confirm('Reset all scores, marks, and rounds?')) { emit.resetCompetition(); notify('Competition reset', 'info') } }}
+    69→    69→              className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-xs font-semibold hover:qb-bg-card transition-colors qb-text-red"
+    70→    70→            >
+    71→    71→              <RotateCcw className="w-3.5 h-3.5" /> Reset Competition
+    72→    72→            </button>
+    73→    73→          </div>
+    74→    74→        </nav>
+    75→    75→
+    76→    76→        {/* Main content */}
+    77→    77→        <main className="overflow-y-auto p-6">
+    78→    78→          {tab === 'overview' && <OverviewTab state={state} />}
+    79→    79→          {tab === 'categories' && <CategoriesTab notify={notify} />}
+    80→    80→          {tab === 'questions' && <QuestionsTab notify={notify} />}
+    81→    81→          {tab === 'participants' && <ParticipantsTab notify={notify} />}
+    82→    82→          {tab === 'competition' && <CompetitionTab notify={notify} />}
+    83→    83→          {tab === 'data' && <DataTab notify={notify} />}
+    84→    84→        </main>
+    85→    85→      </div>
+    86→    86→
+    87→    87→      {toast && (
+    88→    88→        <div
+    89→    89→          className="fixed bottom-5 right-5 z-50 px-5 py-3 rounded-xl qb-bg-panel border qb-border-default text-sm font-medium animate-fade-in"
+    90→    90→          style={{ borderColor: toast.type === 'success' ? '#00FF88' : toast.type === 'error' ? '#FF3366' : '#00E5FF' }}
+    91→    91→        >
+    92→    92→          {toast.msg}
+    93→    93→        </div>
+    94→    94→      )}
+    95→    95→    </div>
+    96→    96→  )
+    97→    97→}
+    98→    98→
+    99→    99→/* ============================================================
+   100→   100→   NAV BUTTON
+   101→   101→   ============================================================ */
+   102→   102→function NavBtn({ icon: Icon, label, active, onClick }: { icon: any; label: string; active: boolean; onClick: () => void }) {
+   103→   103→  return (
+   104→   104→    <button
+   105→   105→      onClick={() => { sound.click(); onClick() }}
+   106→   106→      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${active ? 'qb-bg-card' : 'hover:qb-bg-card qb-text-muted'}`}
+   107→   107→      style={active ? { color: '#BD93F9', boxShadow: '0 0 20px rgba(189,71,249,0.15)' } : undefined}
+   108→   108→    >
+   109→   109→      <Icon className="w-4 h-4" /> {label}
+   110→   110→    </button>
+   111→   111→  )
+   112→   112→}
+   113→   113→
+   114→   114→/* ============================================================
+   115→   115→   OVERVIEW TAB
+   116→   116→   ============================================================ */
+   117→   117→function OverviewTab({ state }: { state: any }) {
+   118→   118→  const leader = [...state.participants].sort((a: any, b: any) => b.score - a.score)[0]
+   119→   119→  const totalAsked = state.questions.filter((q: any) => q.used).length
+   120→   120→  const cards = [
+   121→   121→    { label: 'Categories', value: state.categories.length, icon: Layers, color: '#FFD700' },
+   122→   122→    { label: 'Questions', value: state.questions.length, icon: FileQuestion, color: '#00E5FF' },
+   123→   123→    { label: 'Asked', value: totalAsked, icon: Check, color: '#00FF88' },
+   124→   124→    { label: 'Participants', value: state.participants.length, icon: Users, color: '#BD93F9' },
+   125→   125→  ]
+   126→   126→  return (
+   127→   127→    <div className="space-y-6">
+   128→   128→      <div>
+   129→   129→        <h2 className="font-display text-2xl font-bold qb-text-gold mb-1">Dashboard</h2>
+   130→   130→        <p className="text-sm qb-text-muted">Live overview of the entire competition.</p>
+   131→   131→      </div>
+   132→   132→
+   133→   133→      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+   134→   134→        {cards.map(c => {
+   135→   135→          const Icon = c.icon
+   136→   136→          return (
+   137→   137→            <div key={c.label} className="p-5 rounded-2xl qb-bg-card border qb-border-default">
+   138→   138→              <Icon className="w-7 h-7 mb-3" style={{ color: c.color }} />
+   139→   139→              <div className="font-display font-black text-3xl" style={{ color: c.color }}>{c.value}</div>
+   140→   140→              <div className="text-xs uppercase tracking-widest qb-text-muted mt-1">{c.label}</div>
+   141→   141→            </div>
+   142→   142→          )
+   143→   143→        })}
+   144→   144→      </div>
+   145→   145→
+   146→   146→      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+   147→   147→        <div className="p-5 rounded-2xl qb-bg-card border qb-border-default">
+   148→   148→          <div className="flex items-center gap-2 mb-3">
+   149→   149→            <Trophy className="w-4 h-4 qb-text-gold" />
+   150→   150→            <h3 className="font-display font-bold text-sm qb-text-gold">Live Leaderboard</h3>
+   151→   151→          </div>
+   152→   152→          <div className="space-y-2 max-h-72 overflow-y-auto">
+   153→   153→            {[...state.participants].sort((a: any, b: any) => b.score - a.score).map((p: any, i: number) => (
+   154→   154→              <div key={p.id} className="flex items-center gap-3 p-2 rounded-lg" style={{ background: i === 0 ? 'rgba(255,215,0,0.06)' : 'transparent' }}>
+   155→   155→                <span className="font-display font-bold text-sm w-6" style={{ color: i === 0 ? '#FFD700' : 'var(--qb-muted)' }}>{i + 1}</span>
+   156→   156→                <div className="w-2 h-2 rounded-full" style={{ background: p.color }} />
+   157→   157→                <span className="text-sm font-semibold flex-1 truncate">{p.name}</span>
+   158→   158→                <span className="font-display font-bold" style={{ color: p.color }}>{p.score}</span>
+   159→   159→              </div>
+   160→   160→            ))}
+   161→   161→            {state.participants.length === 0 && <div className="text-xs qb-text-muted text-center py-6">No participants yet.</div>}
+   162→   162→          </div>
+   163→   163→        </div>
+   164→   164→
+   165→   165→        <div className="p-5 rounded-2xl qb-bg-card border qb-border-default">
+   166→   166→          <div className="flex items-center gap-2 mb-3">
+   167→   167→            <Crown className="w-4 h-4 qb-text-gold" />
+   168→   168→            <h3 className="font-display font-bold text-sm qb-text-gold">Competition Status</h3>
+   169→   169→          </div>
+   170→   170→          <div className="space-y-3">
+   171→   171→            <StatusRow label="Status" value={state.status} color={state.status === 'RUNNING' ? '#00FF88' : state.status === 'PAUSED' ? '#FFD700' : 'var(--qb-muted)'} />
+   172→   172→            <StatusRow label="Round" value={`Round ${state.round}`} color="#00E5FF" />
+   173→   173→            <StatusRow label="Display Mode" value={state.displayMode.toUpperCase()} color="#BD93F9" />
+   174→   174→            <StatusRow label="Timer" value={state.timerRunning ? `${state.timerRemaining}s running` : 'Idle'} color="#FFD700" />
+   175→   175→            {leader && (
+   176→   176→              <div className="pt-3 border-t qb-border-default">
+   177→   177→                <div className="text-[10px] uppercase tracking-widest qb-text-muted mb-1">Current Leader</div>
+   178→   178→                <div className="flex items-center gap-2">
+   179→   179→                  <Crown className="w-4 h-4 qb-text-gold" />
+   180→   180→                  <span className="font-bold" style={{ color: leader.color }}>{leader.name}</span>
+   181→   181→                  <span className="font-display font-bold qb-text-gold ml-auto">{leader.score} pts</span>
+   182→   182→                </div>
+   183→   183→              </div>
+   184→   184→            )}
+   185→   185→          </div>
+   186→   186→        </div>
+   187→   187→      </div>
+   188→   188→    </div>
+   189→   189→  )
+   190→   190→}
+   191→   191→
+   192→   192→function StatusRow({ label, value, color }: { label: string; value: string; color: string }) {
+   193→   193→  return (
+   194→   194→    <div className="flex items-center justify-between text-sm">
+   195→   195→      <span className="qb-text-muted">{label}</span>
+   196→   196→      <span className="font-display font-bold" style={{ color }}>{value}</span>
+   197→   197→    </div>
+   198→   198→  )
+   199→   199→}
+   200→   200→
+   201→   201→/* ============================================================
+   202→   202→   CATEGORIES TAB
+   203→   203→   ============================================================ */
+   204→   204→function CategoriesTab({ notify }: { notify: (m: string, t?: any) => void }) {
+   205→   205→  const { state } = useQuizState()
+   206→   206→  const [editing, setEditing] = useState<Category | null>(null)
+   207→   207→  const [creating, setCreating] = useState(false)
+   208→   208→
+   209→   209→  const save = async (data: { name: string; color: string; description?: string }, id?: string) => {
+   210→   210→    try {
+   211→   211→      const url = id ? `/api/categories/${id}` : '/api/categories'
+   212→   212→      const method = id ? 'PUT' : 'POST'
+   213→   213→      const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+   214→   214→      if (!r.ok) throw new Error()
+   215→   215→      notify(id ? 'Category updated' : 'Category created', 'success')
+   216→   216→      setEditing(null); setCreating(false)
+   217→   217→      // Refresh page-level state by reloading (simple, reliable)
+   218→   218→      window.location.reload()
+   219→   219→    } catch { notify('Failed to save category', 'error') }
+   220→   220→  }
+   221→   221→
+   222→   222→  const del = async (id: string) => {
+   223→   223→    if (!confirm('Delete this category and all its questions?')) return
+   224→   224→    try {
+   225→   225→      await fetch(`/api/categories/${id}`, { method: 'DELETE' })
+   226→   226→      notify('Category deleted', 'info')
+   227→   227→      window.location.reload()
+   228→   228→    } catch { notify('Failed to delete', 'error') }
+   229→   229→  }
+   230→   230→
+   231→   231→  return (
+   232→   232→    <div className="space-y-5">
+   233→   233→      <div className="flex items-center justify-between">
+   234→   234→        <div>
+   235→   235→          <h2 className="font-display text-2xl font-bold qb-text-gold mb-1">Categories</h2>
+   236→   236→          <p className="text-sm qb-text-muted">Organise questions into thematic categories.</p>
+   237→   237→        </div>
+   238→   238→        <button
+   239→   239→          onClick={() => { sound.click(); setCreating(true) }}
+   240→   240→          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold"
+   241→   241→          style={{ background: '#FFD700', color: '#06060f' }}
+   242→   242→        >
+   243→   243→          <Plus className="w-4 h-4" /> New Category
+   244→   244→        </button>
+   245→   245→      </div>
+   246→   246→
+   247→   247→      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+   248→   248→        {state.categories.map(c => {
+   249→   249→          const count = state.questions.filter(q => q.categoryId === c.id).length
+   250→   250→          return (
+   251→   251→            <div key={c.id} className="p-4 rounded-2xl qb-bg-card border qb-border-default">
+   252→   252→              <div className="flex items-start justify-between mb-2">
+   253→   253→                <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: `${c.color}15`, border: `1px solid ${c.color}40` }}>
+   254→   254→                  <Layers className="w-5 h-5" style={{ color: c.color }} />
+   255→   255→                </div>
+   256→   256→                <div className="flex gap-1">
+   257→   257→                  <button onClick={() => { sound.click(); setEditing(c) }} className="p-1.5 rounded-md hover:qb-bg-panel">
+   258→   258→                    <Pencil className="w-3.5 h-3.5 qb-text-muted" />
+   259→   259→                  </button>
+   260→   260→                  <button onClick={() => del(c.id)} className="p-1.5 rounded-md hover:qb-bg-panel">
+   261→   261→                    <Trash2 className="w-3.5 h-3.5 qb-text-red" />
+   262→   262→                  </button>
+   263→   263→                </div>
+   264→   264→              </div>
+   265→   265→              <h3 className="font-bold text-sm mb-1" style={{ color: c.color }}>{c.name}</h3>
+   266→   266→              <p className="text-xs qb-text-muted">{count} question{count !== 1 ? 's' : ''}</p>
+   267→   267→              {c.description && <p className="text-xs qb-text-muted mt-2 line-clamp-2">{c.description}</p>}
+   268→   268→            </div>
+   269→   269→          )
+   270→   270→        })}
+   271→   271→        {state.categories.length === 0 && (
+   272→   272→          <div className="col-span-full text-center py-12 qb-text-muted">No categories yet. Create one to get started.</div>
+   273→   273→        )}
+   274→   274→      </div>
+   275→   275→
+   276→   276→      {(editing || creating) && (
+   277→   277→        <CategoryModal
+   278→   278→          initial={editing}
+   279→   279→          onClose={() => { setEditing(null); setCreating(false) }}
+   280→   280→          onSave={save}
+   281→   281→        />
+   282→   282→      )}
+   283→   283→    </div>
+   284→   284→  )
+   285→   285→}
+   286→   286→
+   287→   287→function CategoryModal({ initial, onClose, onSave }: {
+   288→   288→  initial: Category | null
+   289→   289→  onClose: () => void
+   290→   290→  onSave: (data: { name: string; color: string; description?: string }, id?: string) => void
+   291→   291→}) {
+   292→   292→  const [name, setName] = useState(initial?.name || '')
+   293→   293→  const [color, setColor] = useState(initial?.color || '#FFD700')
+   294→   294→  const [description, setDescription] = useState(initial?.description || '')
+   295→   295→  return (
+   296→   296→    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)' }}>
+   297→   297→      <div className="qb-bg-panel rounded-2xl border qb-border-default p-6 w-full max-w-md">
+   298→   298→        <h3 className="font-display font-bold text-lg qb-text-gold mb-4">{initial ? 'Edit Category' : 'New Category'}</h3>
+   299→   299→        <div className="space-y-3">
+   300→   300→          <div>
+   301→   301→            <label className="text-xs uppercase tracking-widest qb-text-muted">Name</label>
+   302→   302→            <input value={name} onChange={(e) => setName(e.target.value)} autoFocus
+   303→   303→              className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm focus:outline-none focus:border-yellow-400" />
+   304→   304→          </div>
+   305→   305→          <div>
+   306→   306→            <label className="text-xs uppercase tracking-widest qb-text-muted">Color</label>
+   307→   307→            <div className="mt-1 flex gap-2 flex-wrap">
+   308→   308→              {CONTESTANT_COLORS.concat(['#FFD700', '#00E5FF', '#00FF88', '#FF6B35', '#BD93F9']).map(c => (
+   309→   309→                <button key={c} onClick={() => setColor(c)} className="w-7 h-7 rounded-md transition-transform hover:scale-110"
+   310→   310→                  style={{ background: c, border: color === c ? '2px solid #fff' : '2px solid transparent' }} />
+   311→   311→              ))}
+   312→   312→            </div>
+   313→   313→          </div>
+   314→   314→          <div>
+   315→   315→            <label className="text-xs uppercase tracking-widest qb-text-muted">Description (optional)</label>
+   316→   316→            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2}
+   317→   317→              className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm focus:outline-none focus:border-yellow-400" />
+   318→   318→          </div>
+   319→   319→        </div>
+   320→   320→        <div className="flex gap-2 mt-5">
+   321→   321→          <button onClick={() => onSave({ name, color, description }, initial?.id)}
+   322→   322→            className="flex-1 py-2 rounded-lg font-semibold text-sm" style={{ background: '#FFD700', color: '#06060f' }}>
+   323→   323→            Save
+   324→   324→          </button>
+   325→   325→          <button onClick={onClose} className="flex-1 py-2 rounded-lg font-semibold text-sm qb-bg-card border qb-border-default">Cancel</button>
+   326→   326→        </div>
+   327→   327→      </div>
+   328→   328→    </div>
+   329→   329→  )
+   330→   330→}
+   331→   331→
+   332→   332→/* ============================================================
+   333→   333→   QUESTIONS TAB
+   334→   334→   ============================================================ */
+   335→   335→function QuestionsTab({ notify }: { notify: (m: string, t?: any) => void }) {
+   336→   336→  const { state } = useQuizState()
+   337→   337→  const [filter, setFilter] = useState('')
+   338→   338→  const [catFilter, setCatFilter] = useState('')
+   339→   339→  const [editing, setEditing] = useState<Question | null>(null)
+   340→   340→  const [creating, setCreating] = useState(false)
+   341→   341→
+   342→   342→  const filtered = state.questions.filter(q => {
+   343→   343→    if (catFilter && q.categoryId !== catFilter) return false
+   344→   344→    if (filter && !q.text.toLowerCase().includes(filter.toLowerCase())) return false
+   345→   345→    return true
+   346→   346→  })
+   347→   347→
+   348→   348→  const save = async (data: any, id?: string) => {
+   349→   349→    try {
+   350→   350→      const url = id ? `/api/questions/${id}` : '/api/questions'
+   351→   351→      const method = id ? 'PUT' : 'POST'
+   352→   352→      const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+   353→   353→      if (!r.ok) throw new Error()
+   354→   354→      notify(id ? 'Question updated' : 'Question created', 'success')
+   355→   355→      setEditing(null); setCreating(false)
+   356→   356→      window.location.reload()
+   357→   357→    } catch { notify('Failed to save question', 'error') }
+   358→   358→  }
+   359→   359→
+   360→   360→  const del = async (id: string) => {
+   361→   361→    if (!confirm('Delete this question?')) return
+   362→   362→    try {
+   363→   363→      await fetch(`/api/questions/${id}`, { method: 'DELETE' })
+   364→   364→      notify('Question deleted', 'info')
+   365→   365→      window.location.reload()
+   366→   366→    } catch { notify('Failed to delete', 'error') }
+   367→   367→  }
+   368→   368→
+   369→   369→  return (
+   370→   370→    <div className="space-y-5">
+   371→   371→      <div className="flex items-center justify-between flex-wrap gap-3">
+   372→   372→        <div>
+   373→   373→          <h2 className="font-display text-2xl font-bold qb-text-gold mb-1">Questions</h2>
+   374→   374→          <p className="text-sm qb-text-muted">Create, edit and assign questions to categories.</p>
+   375→   375→        </div>
+   376→   376→        <button onClick={() => { sound.click(); setCreating(true) }}
+   377→   377→          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold"
+   378→   378→          style={{ background: '#FFD700', color: '#06060f' }}>
+   379→   379→          <Plus className="w-4 h-4" /> New Question
+   380→   380→        </button>
+   381→   381→      </div>
+   382→   382→
+   383→   383→      <div className="flex gap-2 flex-wrap">
+   384→   384→        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search questions…"
+   385→   385→          className="flex-1 min-w-[200px] px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm focus:outline-none focus:border-yellow-400" />
+   386→   386→        <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}
+   387→   387→          className="px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm">
+   388→   388→          <option value="">All categories</option>
+   389→   389→          {state.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+   390→   390→        </select>
+   391→   391→      </div>
+   392→   392→
+   393→   393→      <div className="space-y-2">
+   394→   394→        {filtered.map(q => (
+   395→   395→          <div key={q.id} className="p-4 rounded-xl qb-bg-card border qb-border-default flex items-start gap-3">
+   396→   396→            <div className="px-2 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider flex-shrink-0"
+   397→   397→              style={{ background: `${q.categoryColor}15`, color: q.categoryColor, border: `1px solid ${q.categoryColor}40` }}>
+   398→   398→              {q.categoryName}
+   399→   399→            </div>
+   400→   400→            <div className="flex-1 min-w-0">
+   401→   401→              <div className="text-sm font-medium mb-1">{q.text}</div>
+   402→   402→              <div className="flex flex-wrap gap-2 text-[10px] qb-text-muted">
+   403→   403→                <span>Correct: <span className="qb-text-green font-bold">{OPTION_LETTERS[q.correctAnswer]}</span></span>
+   404→   404→                <span>·</span>
+   405→   405→                <span>{q.points} pts</span>
+   406→   406→                {q.used && <><span>·</span><span className="qb-text-green">used</span></>}
+   407→   407→              </div>
+   408→   408→            </div>
+   409→   409→            <div className="flex gap-1">
+   410→   410→              <button onClick={() => { sound.click(); setEditing(q) }} className="p-1.5 rounded-md hover:qb-bg-panel">
+   411→   411→                <Pencil className="w-3.5 h-3.5 qb-text-muted" />
+   412→   412→              </button>
+   413→   413→              <button onClick={() => del(q.id)} className="p-1.5 rounded-md hover:qb-bg-panel">
+   414→   414→                <Trash2 className="w-3.5 h-3.5 qb-text-red" />
+   415→   415→              </button>
+   416→   416→            </div>
+   417→   417→          </div>
+   418→   418→        ))}
+   419→   419→        {filtered.length === 0 && <div className="text-center py-12 qb-text-muted">No questions match.</div>}
+   420→   420→      </div>
+   421→   421→
+   422→   422→      {(editing || creating) && (
+   423→   423→        <QuestionModal initial={editing} categories={state.categories} onClose={() => { setEditing(null); setCreating(false) }} onSave={save} />
+   424→   424→      )}
+   425→   425→    </div>
+   426→   426→  )
+   427→   427→}
+   428→   428→
+   429→   429→function QuestionModal({ initial, categories, onClose, onSave }: {
+   430→   430→  initial: Question | null
+   431→   431→  categories: Category[]
+   432→   432→  onClose: () => void
+   433→   433→  onSave: (data: any, id?: string) => void
+   434→   434→}) {
+   435→   435→  const [categoryId, setCategoryId] = useState(initial?.categoryId || categories[0]?.id || '')
+   436→   436→  const [text, setText] = useState(initial?.text || '')
+   437→   437→  const [options, setOptions] = useState<string[]>(initial ? initial.options.map(o => o.text) : ['', '', '', ''])
+   438→   438→  const [correctAnswer, setCorrectAnswer] = useState(initial?.correctAnswer ?? 0)
+   439→   439→  const [points, setPoints] = useState(initial?.points ?? 100)
+   440→   440→
+   441→   441→  return (
+   442→   442→    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)' }}>
+   443→   443→      <div className="qb-bg-panel rounded-2xl border qb-border-default p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+   444→   444→        <h3 className="font-display font-bold text-lg qb-text-gold mb-4">{initial ? 'Edit Question' : 'New Question'}</h3>
+   445→   445→        <div className="space-y-3">
+   446→   446→          <div className="grid grid-cols-2 gap-3">
+   447→   447→            <div>
+   448→   448→              <label className="text-xs uppercase tracking-widest qb-text-muted">Category</label>
+   449→   449→              <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}
+   450→   450→                className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm">
+   451→   451→                {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+   452→   452→              </select>
+   453→   453→            </div>
+   454→   454→            <div>
+   455→   455→              <label className="text-xs uppercase tracking-widest qb-text-muted">Points</label>
+   456→   456→              <select value={points} onChange={(e) => setPoints(parseInt(e.target.value))}
+   457→   457→                className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm">
+   458→   458→                {POINT_PRESETS.concat([5, 10, 15, 25, 75, 150, 200]).sort((a, b) => a - b).map(p => <option key={p} value={p}>{p} pts</option>)}
+   459→   459→              </select>
+   460→   460→            </div>
+   461→   461→          </div>
+   462→   462→          <div>
+   463→   463→            <label className="text-xs uppercase tracking-widest qb-text-muted">Question</label>
+   464→   464→            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3}
+   465→   465→              className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm focus:outline-none focus:border-yellow-400" />
+   466→   466→          </div>
+   467→   467→          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+   468→   468→            {options.map((opt, i) => (
+   469→   469→              <div key={i}>
+   470→   470→                <label className="text-xs uppercase tracking-widest qb-text-muted">Option {OPTION_LETTERS[i]}</label>
+   471→   471→                <div className="mt-1 flex gap-2">
+   472→   472→                  <button onClick={() => setCorrectAnswer(i)} type="button"
+   473→   473→                    className="w-8 h-8 rounded-md font-display font-bold text-xs flex-shrink-0"
+   474→   474→                    style={{ background: correctAnswer === i ? 'rgba(0,255,136,0.15)' : 'rgba(255,255,255,0.04)', border: `1px solid ${correctAnswer === i ? '#00FF88' : 'var(--qb-border)'}`, color: correctAnswer === i ? '#00FF88' : 'var(--qb-muted)' }}>
+   475→   475→                    {OPTION_LETTERS[i]}
+   476→   476→                  </button>
+   477→   477→                  <input value={opt} onChange={(e) => setOptions(opts => opts.map((o, idx) => idx === i ? e.target.value : o))}
+   478→   478→                    className="flex-1 px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm focus:outline-none focus:border-yellow-400" />
+   479→   479→                </div>
+   480→   480→              </div>
+   481→   481→            ))}
+   482→   482→          </div>
+   483→   483→          <div className="text-xs qb-text-muted">Tap the letter button to mark the correct answer.</div>
+   484→   484→        </div>
+   485→   485→        <div className="flex gap-2 mt-5">
+   486→   486→          <button onClick={() => onSave({ categoryId, text, options, correctAnswer, points }, initial?.id)}
+   487→   487→            className="flex-1 py-2 rounded-lg font-semibold text-sm" style={{ background: '#FFD700', color: '#06060f' }}>
+   488→   488→            Save Question
+   489→   489→          </button>
+   490→   490→          <button onClick={onClose} className="flex-1 py-2 rounded-lg font-semibold text-sm qb-bg-card border qb-border-default">Cancel</button>
+   491→   491→        </div>
+   492→   492→      </div>
+   493→   493→    </div>
+   494→   494→  )
+   495→   495→}
+   496→   496→
+   497→   497→/* ============================================================
+   498→   498→   PARTICIPANTS TAB
+   499→   499→   ============================================================ */
+   500→   500→function ParticipantsTab({ notify }: { notify: (m: string, t?: any) => void }) {
+   501→   501→  const { state, emit: rawEmit } = useQuizState()
+   502→   502→  const emit = makeEmit(rawEmit)
+   503→   503→  const [editing, setEditing] = useState<Participant | null>(null)
+   504→   504→  const [creating, setCreating] = useState(false)
+   505→   505→
+   506→   506→  const save = async (data: any, id?: string) => {
+   507→   507→    try {
+   508→   508→      const url = id ? `/api/participants/${id}` : '/api/participants'
+   509→   509→      const method = id ? 'PUT' : 'POST'
+   510→   510→      const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+   511→   511→      if (!r.ok) throw new Error()
+   512→   512→      notify(id ? 'Participant updated' : 'Participant added', 'success')
+   513→   513→      setEditing(null); setCreating(false)
+   514→   514→      window.location.reload()
+   515→   515→    } catch { notify('Failed to save participant', 'error') }
+   516→   516→  }
+   517→   517→
+   518→   518→  const del = async (id: string) => {
+   519→   519→    if (!confirm('Remove this participant?')) return
+   520→   520→    try {
+   521→   521→      await fetch(`/api/participants/${id}`, { method: 'DELETE' })
+   522→   522→      notify('Participant removed', 'info')
+   523→   523→      window.location.reload()
+   524→   524→    } catch { notify('Failed to remove', 'error') }
+   525→   525→  }
+   526→   526→
+   527→   527→  const resetScore = async (id: string) => {
+   528→   528→    try {
+   529→   529→      await fetch(`/api/participants/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resetScore: true }) })
+   530→   530→      notify('Score reset', 'info')
+   531→   531→    } catch { notify('Failed to reset', 'error') }
+   532→   532→  }
+   533→   533→
+   534→   534→  return (
+   535→   535→    <div className="space-y-5">
+   536→   536→      <div className="flex items-center justify-between flex-wrap gap-3">
+   537→   537→        <div>
+   538→   538→          <h2 className="font-display text-2xl font-bold qb-text-gold mb-1">Participants</h2>
+   539→   539→          <p className="text-sm qb-text-muted">Manage contestants, teams and starting scores.</p>
+   540→   540→        </div>
+   541→   541→        <div className="flex gap-2">
+   542→   542→          <button onClick={() => { sound.click(); emit.resetScores(); notify('All scores reset to 0', 'info') }}
+   543→   543→            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold qb-bg-card border qb-border-default hover:border-red-400">
+   544→   544→            <RotateCcw className="w-4 h-4 qb-text-red" /> Reset All Scores
+   545→   545→          </button>
+   546→   546→          <button onClick={() => { sound.click(); setCreating(true) }}
+   547→   547→            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold"
+   548→   548→            style={{ background: '#00E5FF', color: '#06060f' }}>
+   549→   549→            <Plus className="w-4 h-4" /> Add Participant
+   550→   550→          </button>
+   551→   551→        </div>
+   552→   552→      </div>
+   553→   553→
+   554→   554→      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+   555→   555→        {state.participants.map((p, i) => (
+   556→   556→          <div key={p.id} className="p-4 rounded-xl qb-bg-card border qb-border-default">
+   557→   557→            <div className="flex items-start justify-between mb-2">
+   558→   558→              <div className="flex items-center gap-2">
+   559→   559→                <span className="font-display font-bold text-xs qb-text-muted">#{i + 1}</span>
+   560→   560→                <div className="w-3 h-3 rounded-full" style={{ background: p.color, boxShadow: `0 0 8px ${p.color}80` }} />
+   561→   561→              </div>
+   562→   562→              <div className="flex gap-1">
+   563→   563→                <button onClick={() => resetScore(p.id)} title="Reset score"
+   564→   564→                  className="p-1.5 rounded-md hover:qb-bg-panel">
+   565→   565→                  <RotateCcw className="w-3.5 h-3.5 qb-text-muted" />
+   566→   566→                </button>
+   567→   567→                <button onClick={() => { sound.click(); setEditing(p) }} className="p-1.5 rounded-md hover:qb-bg-panel">
+   568→   568→                  <Pencil className="w-3.5 h-3.5 qb-text-muted" />
+   569→   569→                </button>
+   570→   570→                <button onClick={() => del(p.id)} className="p-1.5 rounded-md hover:qb-bg-panel">
+   571→   571→                  <Trash2 className="w-3.5 h-3.5 qb-text-red" />
+   572→   572→                </button>
+   573→   573→              </div>
+   574→   574→            </div>
+   575→   575→            <div className="font-bold text-sm mb-1" style={{ color: p.color }}>{p.name}</div>
+   576→   576→            {p.team && <div className="text-xs qb-text-muted mb-1">{p.team}</div>}
+   577→   577→            <div className="flex items-baseline gap-2 mt-2">
+   578→   578→              <span className="font-display font-black text-2xl" style={{ color: p.color }}>{p.score}</span>
+   579→   579→              <span className="text-xs qb-text-muted">points</span>
+   580→   580→            </div>
+   581→   581→          </div>
+   582→   582→        ))}
+   583→   583→        {state.participants.length === 0 && <div className="col-span-full text-center py-12 qb-text-muted">No participants yet.</div>}
+   584→   584→      </div>
+   585→   585→
+   586→   586→      {(editing || creating) && (
+   587→   587→        <ParticipantModal initial={editing} onClose={() => { setEditing(null); setCreating(false) }} onSave={save} />
+   588→   588→      )}
+   589→   589→    </div>
+   590→   590→  )
+   591→   591→}
+   592→   592→
+   593→   593→function ParticipantModal({ initial, onClose, onSave }: {
+   594→   594→  initial: Participant | null
+   595→   595→  onClose: () => void
+   596→   596→  onSave: (data: any, id?: string) => void
+   597→   597→}) {
+   598→   598→  const [name, setName] = useState(initial?.name || '')
+   599→   599→  const [team, setTeam] = useState(initial?.team || '')
+   600→   600→  const [color, setColor] = useState(initial?.color || CONTESTANT_COLORS[0])
+   601→   601→  return (
+   602→   602→    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)' }}>
+   603→   603→      <div className="qb-bg-panel rounded-2xl border qb-border-default p-6 w-full max-w-md">
+   604→   604→        <h3 className="font-display font-bold text-lg qb-text-cyan mb-4">{initial ? 'Edit Participant' : 'Add Participant'}</h3>
+   605→   605→        <div className="space-y-3">
+   606→   606→          <div>
+   607→   607→            <label className="text-xs uppercase tracking-widest qb-text-muted">Name / School</label>
+   608→   608→            <input value={name} onChange={(e) => setName(e.target.value)} autoFocus
+   609→   609→              className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm focus:outline-none focus:border-cyan-400" />
+   610→   610→          </div>
+   611→   611→          <div>
+   612→   612→            <label className="text-xs uppercase tracking-widest qb-text-muted">Team / School (optional)</label>
+   613→   613→            <input value={team} onChange={(e) => setTeam(e.target.value)}
+   614→   614→              className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-sm focus:outline-none focus:border-cyan-400" />
+   615→   615→          </div>
+   616→   616→          <div>
+   617→   617→            <label className="text-xs uppercase tracking-widest qb-text-muted">Color</label>
+   618→   618→            <div className="mt-1 flex gap-2 flex-wrap">
+   619→   619→              {CONTESTANT_COLORS.map(c => (
+   620→   620→                <button key={c} onClick={() => setColor(c)} type="button"
+   621→   621→                  className="w-7 h-7 rounded-md transition-transform hover:scale-110"
+   622→   622→                  style={{ background: c, border: color === c ? '2px solid #fff' : '2px solid transparent' }} />
+   623→   623→              ))}
+   624→   624→            </div>
+   625→   625→          </div>
+   626→   626→        </div>
+   627→   627→        <div className="flex gap-2 mt-5">
+   628→   628→          <button onClick={() => onSave({ name, team, color }, initial?.id)}
+   629→   629→            className="flex-1 py-2 rounded-lg font-semibold text-sm" style={{ background: '#00E5FF', color: '#06060f' }}>
+   630→   630→            Save
+   631→   631→          </button>
+   632→   632→          <button onClick={onClose} className="flex-1 py-2 rounded-lg font-semibold text-sm qb-bg-card border qb-border-default">Cancel</button>
+   633→   633→        </div>
+   634→   634→      </div>
+   635→   635→    </div>
+   636→   636→  )
+   637→   637→}
+   638→   638→
+   639→   639→/* ============================================================
+   640→   640→   COMPETITION TAB
+   641→   641→   ============================================================ */
+   642→   642→function CompetitionTab({ notify }: { notify: (m: string, t?: any) => void }) {
+   643→   643→  const { state, emit: rawEmit } = useQuizState()
+   644→   644→  const emit = makeEmit(rawEmit)
+   645→   645→  const [title, setTitle] = useState(state.title)
+   646→   646→  const [subtitle, setSubtitle] = useState(state.subtitle)
+   647→   647→  const [saving, setSaving] = useState(false)
+   648→   648→
+   649→   649→  // Sync local inputs when the server-side title/subtitle changes.
+   650→   650→  // Use a key tracker so we don't override in-progress edits.
+   651→   651→  const [lastSynced, setLastSynced] = useState({ title: state.title, subtitle: state.subtitle })
+   652→   652→  if (state.title !== lastSynced.title || state.subtitle !== lastSynced.subtitle) {
+   653→   653→    setLastSynced({ title: state.title, subtitle: state.subtitle })
+   654→   654→    setTitle(state.title)
+   655→   655→    setSubtitle(state.subtitle)
+   656→   656→  }
+   657→   657→
+   658→   658→  const saveMeta = async () => {
+   659→   659→    setSaving(true)
+   660→   660→    try {
+   661→   661→      await fetch('/api/competition', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, subtitle }) })
+   662→   662→      emit.setMeta({ title, subtitle })
+   663→   663→      notify('Competition info saved', 'success')
+   664→   664→    } catch { notify('Failed to save', 'error') }
+   665→   665→    setSaving(false)
+   666→   666→  }
+   667→   667→
+   668→   668→  return (
+   669→   669→    <div className="space-y-6 max-w-3xl">
+   670→   670→      <div>
+   671→   671→        <h2 className="font-display text-2xl font-bold qb-text-gold mb-1">Competition</h2>
+   672→   672→        <p className="text-sm qb-text-muted">Edit the competition title, control the live state, and manage rounds.</p>
+   673→   673→      </div>
+   674→   674→
+   675→   675→      <div className="p-5 rounded-2xl qb-bg-card border qb-border-default space-y-3">
+   676→   676→        <h3 className="font-display font-bold text-sm qb-text-gold">Display Title</h3>
+   677→   677→        <div>
+   678→   678→          <label className="text-xs uppercase tracking-widest qb-text-muted">Title</label>
+   679→   679→          <input value={title} onChange={(e) => setTitle(e.target.value)}
+   680→   680→            className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-panel border qb-border-default text-sm focus:outline-none focus:border-yellow-400" />
+   681→   681→        </div>
+   682→   682→        <div>
+   683→   683→          <label className="text-xs uppercase tracking-widest qb-text-muted">Subtitle</label>
+   684→   684→          <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)}
+   685→   685→            className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-panel border qb-border-default text-sm focus:outline-none focus:border-yellow-400" />
+   686→   686→        </div>
+   687→   687→        <button onClick={saveMeta} disabled={saving}
+   688→   688→          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold"
+   689→   689→          style={{ background: '#FFD700', color: '#06060f' }}>
+   690→   690→          <Save className="w-4 h-4" /> {saving ? 'Saving…' : 'Save'}
+   691→   691→        </button>
+   692→   692→      </div>
+   693→   693→
+   694→   694→      <div className="p-5 rounded-2xl qb-bg-card border qb-border-default space-y-3">
+   695→   695→        <h3 className="font-display font-bold text-sm qb-text-gold">Live Controls</h3>
+   696→   696→        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+   697→   697→          <button onClick={() => { emit.setStatus('RUNNING'); notify('Competition started', 'success') }}
+   698→   698→            className="py-3 rounded-lg font-semibold text-sm" style={{ background: '#00FF88', color: '#06060f' }}>
+   699→   699→            <Play className="w-4 h-4 mx-auto mb-1" /> Start
+   700→   700→          </button>
+   701→   701→          <button onClick={() => { emit.setStatus('PAUSED'); notify('Paused', 'info') }}
+   702→   702→            className="py-3 rounded-lg font-semibold text-sm qb-bg-panel border qb-border-default">
+   703→   703→            <Pause className="w-4 h-4 mx-auto mb-1" /> Pause
+   704→   704→          </button>
+   705→   705→          <button onClick={() => { emit.setStatus('IDLE'); notify('Set to idle', 'info') }}
+   706→   706→            className="py-3 rounded-lg font-semibold text-sm qb-bg-panel border qb-border-default">
+   707→   707→            <Square className="w-4 h-4 mx-auto mb-1" /> Stop
+   708→   708→          </button>
+   709→   709→          <button onClick={() => { if (confirm('Reset everything?')) { emit.resetCompetition(); notify('Reset complete', 'info') } }}
+   710→   710→            className="py-3 rounded-lg font-semibold text-sm" style={{ background: '#FF3366', color: '#fff' }}>
+   711→   711→            <RotateCcw className="w-4 h-4 mx-auto mb-1" /> Reset
+   712→   712→          </button>
+   713→   713→        </div>
+   714→   714→      </div>
+   715→   715→
+   716→   716→      <div className="p-5 rounded-2xl qb-bg-card border qb-border-default space-y-3">
+   717→   717→        <h3 className="font-display font-bold text-sm qb-text-gold">Round Control</h3>
+   718→   718→        <div className="flex items-center gap-4">
+   719→   719→          <span className="font-display font-black text-3xl qb-text-cyan">{state.round}</span>
+   720→   720→          <span className="text-sm qb-text-muted">current round</span>
+   721→   721→          <div className="flex-1" />
+   722→   722→          <button onClick={() => emit.setRound(Math.max(1, state.round - 1))}
+   723→   723→            className="px-3 py-2 rounded-lg text-sm qb-bg-panel border qb-border-default">−</button>
+   724→   724→          <button onClick={() => emit.setRound(state.round + 1)}
+   725→   725→            className="px-3 py-2 rounded-lg text-sm qb-bg-panel border qb-border-default">+</button>
+   726→   726→        </div>
+   727→   727→      </div>
+   728→   728→    </div>
+   729→   729→  )
+   730→   730→}
+   731→   731→
+   732→   732→/* ============================================================
+   733→   733→   DATA TAB (Import / Export)
+   734→   734→   ============================================================ */
+   735→   735→function DataTab({ notify }: { notify: (m: string, t?: any) => void }) {
+   736→   736→  const [importText, setImportText] = useState('')
+   737→   737→  const [exportData, setExportData] = useState<any>(null)
+   738→   738→
+   739→   739→  const doExport = async () => {
+   740→   740→    try {
+   741→   741→      const r = await fetch('/api/import-export')
+   742→   742→      const d = await r.json()
+   743→   743→      setExportData(d)
+   744→   744→      notify('Export ready — copy the JSON below', 'success')
+   745→   745→    } catch { notify('Export failed', 'error') }
+   746→   746→  }
+   747→   747→
+   748→   748→  const doImport = async (replace: boolean) => {
+   749→   749→    try {
+   750→   750→      const data = JSON.parse(importText)
+   751→   751→      const r = await fetch('/api/import-export', {
+   752→   752→        method: 'POST', headers: { 'Content-Type': 'application/json' },
+   753→   753→        body: JSON.stringify({ ...data, replace }),
+   754→   754→      })
+   755→   755→      const d = await r.json()
+   756→   756→      notify(`Imported ${d.importedQuestions} questions, ${d.importedParticipants} participants`, 'success')
+   757→   757→      window.location.reload()
+   758→   758→    } catch (e) {
+   759→   759→      notify('Invalid JSON', 'error')
+   760→   760→    }
+   761→   761→  }
+   762→   762→
+   763→   763→  const reseed = async () => {
+   764→   764→    if (!confirm('Wipe ALL data and reload demo content?')) return
+   765→   765→    await fetch('/api/seed', { method: 'POST' })
+   766→   766→    notify('Database reseeded', 'success')
+   767→   767→    window.location.reload()
+   768→   768→  }
+   769→   769→
+   770→   770→  return (
+   771→   771→    <div className="space-y-6">
+   772→   772→      <div>
+   773→   773→        <h2 className="font-display text-2xl font-bold qb-text-gold mb-1">Import / Export</h2>
+   774→   774→        <p className="text-sm qb-text-muted">Backup your data or bulk-load questions via JSON.</p>
+   775→   775→      </div>
+   776→   776→
+   777→   777→      <div className="flex flex-wrap gap-2">
+   778→   778→        <button onClick={doExport}
+   779→   779→          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold qb-bg-card border qb-border-default hover:border-cyan-400">
+   780→   780→          <Download className="w-4 h-4 qb-text-cyan" /> Export JSON
+   781→   781→        </button>
+   782→   782→        <button onClick={() => doImport(false)}
+   783→   783→          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold qb-bg-card border qb-border-default hover:border-green-400">
+   784→   784→          <Upload className="w-4 h-4 qb-text-green" /> Import (append)
+   785→   785→        </button>
+   786→   786→        <button onClick={() => doImport(true)}
+   787→   787→          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold qb-bg-card border qb-border-default hover:border-orange-400">
+   788→   788→          <Upload className="w-4 h-4 qb-text-gold" /> Import (replace all)
+   789→   789→        </button>
+   790→   790→        <button onClick={reseed}
+   791→   791→          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold"
+   792→   792→          style={{ background: 'rgba(255,51,102,0.15)', color: '#FF3366', border: '1px solid rgba(255,51,102,0.3)' }}>
+   793→   793→          <AlertTriangle className="w-4 h-4" /> Reseed Demo Data
+   794→   794→        </button>
+   795→   795→      </div>
+   796→   796→
+   797→   797→      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+   798→   798→        <div>
+   799→   799→          <label className="text-xs uppercase tracking-widest qb-text-muted">Import JSON</label>
+   800→   800→          <textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={14}
+   801→   801→            placeholder='Paste JSON here: { "questions": [...], "participants": [...], "categories": [...] }'
+   802→   802→            className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-xs font-mono focus:outline-none focus:border-cyan-400" />
+   803→   803→        </div>
+   804→   804→        <div>
+   805→   805→          <label className="text-xs uppercase tracking-widest qb-text-muted">Exported JSON</label>
+   806→   806→          <textarea value={exportData ? JSON.stringify(exportData, null, 2) : ''} readOnly rows={14}
+   807→   807→            placeholder="Click Export JSON to view the data…"
+   808→   808→            className="mt-1 w-full px-3 py-2 rounded-lg qb-bg-card border qb-border-default text-xs font-mono focus:outline-none" />
+   809→   809→        </div>
+   810→   810→      </div>
+   811→   811→
+   812→   812→      <div className="p-4 rounded-xl qb-bg-card border qb-border-default text-xs qb-text-muted leading-relaxed">
+   813→   813→        <strong className="qb-text-gold">JSON format:</strong> All fields are optional except question text. Correct answer can be a letter (A-D) or index (0-3).
+   814→   814→        Use <code className="qb-text-cyan">replace: true</code> when calling the API directly to wipe existing data first.
+   815→   815→      </div>
+   816→   816→    </div>
+   817→   817→  )
+   818→   818→}
+   819→   819→

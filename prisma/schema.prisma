@@ -1,0 +1,101 @@
+// Quiz Bee Competition Management System
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  username  String   @unique
+  password  String
+  role      String   @default("ADMIN") // HOST | MODERATOR | ADMIN
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  name        String
+  color       String     @default("#FFD700")
+  description String?
+  order       Int        @default(0)
+  questions   Question[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Question {
+  id            String       @id @default(cuid())
+  categoryId    String
+  category      Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  text          String
+  tagalog       String?      // Optional Tagalog translation shown below English text
+  // Question type: 'text' (MC), 'image' (image identification + MC), 'oral' (no MC, final round)
+  questionType  String       @default("text")
+  imageUrl      String?      // For image identification questions
+  answerText    String?      // For oral questions (correct answer text)
+  explanation   String?      // Short explanation shown after answer reveal
+  // SQLite doesn't support list types, store options as JSON string
+  optionsJson   String
+  correctAnswer Int          // 0-3 index into options (-1 for oral)
+  points        Int          @default(100)
+  difficulty    String?      // 'easy' | 'average' | 'difficult' | null
+  used          Boolean      @default(false)
+  order         Int          @default(0)
+  scoreHistory  ScoreHistory[]
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model Participant {
+  id           String        @id @default(cuid())
+  name         String
+  team         String?
+  color        String        @default("#FF6B35")
+  score        Int           @default(0)
+  order        Int           @default(0)
+  scoreHistory ScoreHistory[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model ScoreHistory {
+  id            String      @id @default(cuid())
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  questionId    String?
+  question      Question?   @relation(fields: [questionId], references: [id], onDelete: SetNull)
+  points        Int         // can be negative
+  correct       Boolean?
+  note          String?
+  timestamp     DateTime    @default(now())
+}
+
+// Singleton competition state
+model CompetitionState {
+  id                String   @id @default("singleton")
+  title             String   @default("Quiz Bee Competition")
+  subtitle          String   @default("DRRM Quiz Bee Competition System")
+  status            String   @default("IDLE") // IDLE | RUNNING | PAUSED | ENDED
+  round             Int      @default(1)
+  currentQuestionId String?
+  displayMode       String   @default("idle") // idle | question | scoreboard | winner
+  timerDuration     Int      @default(20)
+  timerRunning      Boolean  @default(false)
+  timerRemaining    Int      @default(0)
+  timerEndsAt       Int?     // epoch ms when timer should hit 0 (server-authoritative)
+  answerRevealed    Boolean  @default(false)
+  buzzedParticipantId String?
+  winnerId          String?
+  updatedAt         DateTime @updatedAt
+}
+
+model Settings {
+  id    String @id
+  value String
+}

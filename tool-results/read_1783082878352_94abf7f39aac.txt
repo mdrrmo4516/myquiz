@@ -1,0 +1,269 @@
+     1→# Worklog
+     2→
+     3→---
+     4→Task ID: redesign-admin
+     5→Agent: full-stack-developer
+     6→Task: Redesign AdminDashboard.tsx with premium SaaS aesthetic
+     7→
+     8→Work Log:
+     9→- Read all reference files: AdminDashboard.tsx (818 lines original), shared.tsx (premium components), globals.css (utility classes), HostPanel.tsx and ModeratorPanel.tsx (design language reference).
+    10→- Planned the redesign preserving 100% of functionality: useQuizState hook, makeEmit wrapper, sound engine, notify() calls, confirm() calls, window.location.reload() calls, all fetch() API calls to /api/categories, /api/questions, /api/participants, /api/competition, /api/import-export, /api/seed.
+    11→- Preserved all state variables (editing, creating, filter, catFilter, title, subtitle, saving, lastSynced, importText, exportData) and all 6 tabs (overview, categories, questions, participants, competition, data).
+    12→- Preserved all 3 modals (CategoryModal, QuestionModal, ParticipantModal) with identical save/delete/reset logic.
+    13→- Imported premium components from shared.tsx: ExitButton, PremiumButton, GlassCard, StatCard, Badge, BackgroundMesh.
+    14→- Added new lucide-react icons: Search, Filter, Minus, Sparkles, CheckCircle2, Info, AlertCircle, ChevronRight.
+    15→- Redesigned root layout: relative container with <BackgroundMesh /> as first child, floating premium glass header with purple gradient logo icon and breadcrumb-style title (Game Master › Admin) and live status badge.
+    16→- Redesigned sidebar: premium nav buttons with left blue accent bar (4px wide with glow), glass highlight background on active state, uppercase tracking-widest section labels, Quick Actions with gradient mini-tiles.
+    17→- Overview tab: replaced plain stat cards with <StatCard> components using staggered delays (0/80/160/240ms) and accent colors (blue/cyan/emerald/purple). Live Leaderboard uses <GlassCard> with amber gradient trophy icon, top-3 medal colors (gold #F59E0B, silver #CBD5E1, bronze #D97706), leader row gets amber glow background. Competition Status uses <GlassCard> with purple gradient crown icon and <Badge> with dot pulse for RUNNING state.
+    18→- Categories tab: header with gradient title + <PremiumButton variant="primary" icon={Plus}>. Category cards use <GlassCard hover> with gradient icon tile, color-coded, Badge for question count, ghost edit/delete buttons with hover color transitions and ripple effect.
+    19→- Questions tab: header with <PremiumButton variant="primary" icon={Plus}>. Filter row uses <GlassCard> with animated search input (blue focus ring) and category select dropdown with Filter icon. Question list uses <GlassCard hover> rows with category badge, emerald Badge for correct answer letter, amber Badge for points, cyan Badge with dot for used indicator, ghost edit/delete buttons.
+    20→- Participants tab: header with ghost Reset All Scores button + <PremiumButton variant="cyan" icon={Plus}>. Participant cards use <GlassCard hover> with rank number, color dot with glow, name, team, large gradient-style score text with bottom border separator, ghost reset/edit/delete buttons.
+    21→- Competition tab: 3 GlassCards — Display Title (purple gradient icon, premium inputs, PremiumButton save with loading state), Live Controls (4-column grid of PremiumButton lg with success/secondary/secondary/danger variants), Round Control (large gradient cyan number with minus/plus buttons, plus uses qb-grad-blue).
+    22→- Data tab: 4 PremiumButtons (Export secondary, Import append secondary, Import replace warning, Reseed danger). Two-column GlassCard layout with monospace font textareas and blue focus rings. Info card at bottom with Info icon and JSON format hints.
+    23→- Toast: premium glass-strong toast at bottom-right with colored border by type (success=emerald, error=red, info=cyan), slide-in-right animation, icon (CheckCircle2/AlertCircle/Info), custom PremiumToast component.
+    24→- Modals: created reusable ModalShell component with backdrop blur (8px), qb-glass-strong rounded-3xl p-6 with qb-shadow-xl, gradient header icon, close button top-right, animate-fade-in-scale entrance, click-outside-to-close, PremiumButton save (primary) + cancel (ghost) footer.
+    25→- Form inputs: created PremiumInput, PremiumTextarea, PremiumSelect reusable components with qb-bg-card, qb-border-default, blue focus ring (focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20).
+    26→- Color pickers: round swatches w-8 h-8 rounded-lg with 2px white border when selected and glow shadow.
+    27→- Question modal: category select + points select in 2-col grid, question textarea with focus ring, 4 option inputs each with selectable letter button (correct = emerald highlight with glow + check icon).
+    28→- Animations: animate-fade-in with staggered delays (i * 30-40ms, capped) on list items, qb-hover-lift on cards (via GlassCard hover prop), qb-ripple class on custom buttons, animate-fade-in-scale on modals, animate-slide-in-right on toast.
+    29→- Typography: gradient text headings (qb-text-gradient), font-display font-bold for values, text-xs uppercase tracking-widest text-slate-500 font-semibold for labels, default Inter body with text-slate-400 secondary.
+    30→- Ran `bun run lint` — zero errors. Verified dev server compiles successfully.
+    31→
+    32→Stage Summary:
+    33→- Rewrote /home/z/my-project/src/components/quiz/AdminDashboard.tsx from 818 lines to 1231 lines.
+    34→- Applied premium SaaS aesthetic (Linear/Vercel/Stripe) using all available utility classes and premium components from shared.tsx.
+    35→- Preserved 100% of functionality: all 6 tabs, all 3 modals, all CRUD operations, all fetch() calls, all notify() calls, all confirm() calls, all window.location.reload() calls, useQuizState/makeEmit/sound usage identical.
+    36→- Lint passes with zero errors. Dev server compiles cleanly.
+    37→- Final line count: 1231 lines.
+    38→
+    39→---
+    40→Task ID: enhance-data-exports
+    41→Agent: full-stack-developer
+    42→Task: Enhance DataTab with Export & Reports + Backup & Restore + auto-save
+    43→
+    44→Work Log:
+    45→- Read all reference files: AdminDashboard.tsx (existing DataTab at line 1112, ModalShell, FieldLabel, PremiumButton, GlassCard), settings.ts (export utilities: useAutoSave, exportBackupJSON, exportResultsPDF, exportBuzzLogCSV, exportQuestionsCSV, parseBackupJSON, parseParticipantsCSV, readFileAsText, downloadBlob), types.ts (CompetitionState, BuzzLogEntry), shared.tsx (PremiumButton variants, GlassCard, Badge), emit-compat.ts (makeEmit: setSettings, updateParticipants, updateQuestions), /api/import-export/route.ts (POST accepts {questions, participants, categories, replace}), /api/participants/route.ts (POST accepts {name, team, color}).
+    46→- Added imports: from lucide-react — FileText, FileSpreadsheet, List, Clock, HardDriveDownload, HardDriveUpload. From @/lib/settings — useAutoSave, exportBackupJSON, exportResultsPDF, exportBuzzLogCSV, exportQuestionsCSV, parseBackupJSON, parseParticipantsCSV, readFileAsText.
+    47→- Replaced the DataTab function (was 96 lines) with an enhanced 4-section version (~440 lines + PreviewStat helper).
+    48→- Section 1 (Export & Reports): qb-grad-blue Download icon header, 4-button responsive grid (sm:grid-cols-2 lg:grid-cols-4) — Export Results PDF (primary/FileText → exportResultsPDF), Question Bank CSV (secondary/FileSpreadsheet → exportQuestionsCSV), Competition Log CSV (secondary/List → exportBuzzLogCSV), Full Backup JSON (warning/Download → exportBackupJSON). Helper text with Info icon.
+    49→- Section 2 (Backup & Restore): qb-grad-emerald Save icon header, auto-save status indicator (green pulse dot + Clock icon + "Auto-save active · Last saved: [time]" using useAutoSave hook's lastSaved), 2 buttons — Save Backup Now (primary → saveNow() + exportBackupJSON + toast "Backup saved and downloaded"), Restore from Backup (secondary → opens modal). Helper text about 2-min interval.
+    50→- Section 3 (Import Questions/Participants): qb-grad-purple Database icon header. Preserved 100% of existing functionality — Export JSON / Import append / Import replace all / Reseed Demo Data buttons, import + export textareas, JSON format info card. Just restyled inside a GlassCard with proper header.
+    51→- Section 4 (Bulk Import Participants CSV): qb-grad-cyan Users icon header. Dashed-border file drop zone (HardDriveDownload icon, hidden .csv input via readFileAsText), "OR paste CSV" divider, CSV textarea with format placeholder example, Import Participants cyan button (loading state, disabled when empty, live row count via parseParticipantsCSV, POSTs each row to /api/participants, success toast with count, reload). Helper text with format reminder.
+    52→- Restore Backup Modal (inline using existing ModalShell): title "Restore from Backup", HardDriveUpload icon, cyan accent, wide. File drop zone for .json (HardDriveUpload icon, hidden input via readFileAsText). "OR paste JSON" divider. Textarea for manual paste. Live preview panel: when text is non-empty, parse via parseBackupJSON — if valid show 6 PreviewStat tiles (Participants/Questions/Categories/Buzz Events/Settings/Status), if invalid show red "Invalid JSON" with AlertCircle. Restore button: emits setSettings/updateParticipants/updateQuestions AND POSTs to /api/import-export for participants + questions (replace:false). buzzLog skipped (no dedicated emit action — noted in code comment). Toast "Backup restored successfully", closes modal.
+    53→- Added PreviewStat helper component for the 6-tile backup preview grid.
+    54→- Lint rules respected: useAutoSave handles its own effects internally (no manual setState-in-useEffect); parsedBackup computed inline on each render (no useMemo needed); no ref access during render; all new imports used (FileText/FileSpreadsheet/List in S1, Clock in S2, HardDriveDownload in S4, HardDriveUpload in restore modal); existing imports (Save/Download/Upload/Users/Database/Info/AlertTriangle/AlertCircle) reused.
+    55→- Ran `cd /home/z/my-project && bun run lint` → EXIT 0, zero errors. Dev server log shows clean polling (GET /api/state 200), no compile errors.
+    56→
+    57→Stage Summary:
+    58→- Rewrote DataTab in /home/z/my-project/src/components/quiz/AdminDashboard.tsx from 96 lines to ~440 lines (total file 1300 → 1646 lines).
+    59→- Added 4 clearly-separated GlassCard sections (Export & Reports, Backup & Restore, Import JSON, Bulk CSV Import) plus an inline Restore Backup modal using the existing ModalShell.
+    60→- Wired in all settings.ts export/backup utilities + useAutoSave hook for the live auto-save timestamp indicator.
+    61→- Preserved 100% of the existing JSON import/export/reseed functionality — just restyled inside a properly-headed GlassCard.
+    62→- Added restore flow: parses JSON, applies settings/participants/questions via both emit (live state) AND POST /api/import-export (database persistence).
+    63→- Added bulk CSV participant import via parseParticipantsCSV + sequential POST /api/participants.
+    64→- Lint passes with zero errors. Dev server compiles cleanly.
+    65→
+    66→
+    67→---
+    68→Task ID: settings-tab
+    69→Agent: full-stack-developer
+    70→Task: Build SettingsTab with 6 accordion sections for App Settings
+    71→
+    72→Work Log:
+    73→- Read all reference files: AdminDashboard.tsx (existing 1300 lines, with extra import additions for `useAutoSave`, `exportBackupJSON`, etc.), types.ts (AppSettings + DEFAULT_SETTINGS), settings.ts (useSettings, readFileAsDataUrl, loadSettingsFromStorage, saveSettingsToStorage), emit-compat.ts (setSettings, clearBuzzLog, resetScores, resetCompetition), shared.tsx (GlassCard, PremiumButton, Badge, BackgroundMesh), state-store.ts (SET_SETTINGS, CLEAR_BUZZ_LOG, RESET_SCORES, RESET_COMPETITION handlers).
+    74→- Added imports to existing lucide-react statement: `ShieldCheck, Palette, ChevronDown, Image as ImageIcon` (Clock was already imported by another tab). Added `DEFAULT_SETTINGS` to the existing `@/lib/types` value import. Added `useSettings, readFileAsDataUrl` to the existing `@/lib/settings` named import block.
+    75→- Updated Tab type: `type Tab = 'overview' | 'categories' | 'questions' | 'participants' | 'competition' | 'settings' | 'data'`.
+    76→- Added Settings nav item before data: `{ id: 'settings', icon: Settings, label: 'App Settings' }` (Settings icon was already imported and is the brand icon in the header).
+    77→- Added tab render: `{tab === 'settings' && <SettingsTab notify={notify} />}` between 'competition' and 'data'.
+    78→- Created reusable `AccordionSection` helper component (GlassCard with clickable header, gradient icon tile, title + subtitle, animated ChevronDown indicator that rotates 180deg when open, conditional render with animate-fade-in for the body).
+    79→- Created reusable `Toggle` helper component (premium pill switch matching CompetitionTab hideNameList style — green when on with glow, slate when off, animated slide, supports label + description, accessible aria-label + aria-pressed).
+    80→- Created `SettingsTab` function component using `useSettings(state.settings)` for local state, `makeEmit(rawEmit)` for broadcasting, and `notify()` for toasts. Six accordion sections:
+    81→  A. Competition Branding (Sparkles icon, defaultOpen): eventTitle PremiumInput with DEFAULT_SETTINGS placeholder, eventSubtitle PremiumInput, Logo upload (16x16 glass tile with ImageIcon placeholder, hidden file input wrapped in styled label as Upload Logo button, conditional Remove button), Theme Color picker (7 preset swatches w-9 h-9 with white border + glow when selected, native color input for custom, hex display in mono font).
+    82→  B. Timer Settings (Clock icon): defaultTimeLimit number input, 3-col grid for timerEasy/Average/Difficult with color-coded labels (emerald/amber/red), gracePeriod number input, Toggle for autoAdvance.
+    83→  C. Scoring Rules (Trophy icon): 3-col grid for pointsEasy/Average/Difficult, Toggle for deductionsEnabled, 3-col grid for deductionEasy/Average/Difficult (dimmed + disabled when !deductionsEnabled via opacity-40 + pointer-events-none + disabled attr), fastestBonus number input, Toggle for allowNegativeScores.
+    84→  D. Round Configuration (Layers icon): 2-col grid for numberOfRounds (clamped 1-20) + questionsPerRound, dynamic list of roundNames inputs based on roundCount (max-h-64 scroll), Toggle for clincherEnabled.
+    85→  E. Display Settings (Tv icon): segmented control for audienceFontSize (Small/Medium/Large with qb-grad-blue on selected), 3 Toggles for showScoreboardBetween/confettiOnCorrect/showTeamPhotos.
+    86→  F. System Settings (ShieldCheck icon): 2 Toggles for requireModeratorConfirmation/lockHostUntilConfirmed, sessionPIN PremiumInput (maxLength=4, inputMode=numeric, regex-stripped to digits), Danger Zone with Clear Buzz Log (secondary), Reset All Scores (warning), Reset Entire Competition (danger) — all with confirm() dialogs.
+    87→- Sticky save bar at bottom (`sticky bottom-0 z-10`) inside the max-w-5xl container, with qb-glass-strong background, info hint on the left, Restore Defaults (ghost + RotateCcw) + Save Settings (primary + Save) PremiumButtons on the right. Save calls `emit.setSettings(settings)` + notify success. Restore calls `reset()` then `emit.setSettings(fresh)` + notify info.
+    88→- All handlers wired: handleSave, handleReset, handleLogoUpload (async with readFileAsDataUrl + try/catch), handleClearBuzzLog/handleResetScores/handleResetCompetition (each with confirm() guard).
+    89→- Used existing components: GlassCard, PremiumButton, PremiumInput, FieldLabel, Badge (BackgroundMesh already in main shell), plus existing utility classes (qb-glass, qb-grad-blue, qb-text-gradient, qb-bg-card, qb-border-default, animate-fade-in, qb-ripple, qb-hover-lift).
+    90→- Verified all imports are used: ShieldCheck (Section F icon), Palette (Theme Color label), ChevronDown (Accordion indicator), ImageIcon (logo placeholder), Clock (Section B icon — already imported, reused), useSettings (hook call), readFileAsDataUrl (logo upload), DEFAULT_SETTINGS (placeholders for eventTitle/eventSubtitle).
+    91→- Ran `bun run lint` — initial run reported 1 warning (unused eslint-disable directive for `@next/next/no-img-element` since that rule is already off in the project eslint config). Removed the unused eslint-disable comment. Re-ran `bun run lint` — zero errors, zero warnings.
+    92→- Verified dev server compiled successfully: dev.log shows `✓ Compiled in 251ms` after the edit.
+    93→
+    94→Stage Summary:
+    95→- Added 'settings' tab to AdminDashboard with a comprehensive SettingsTab component (6 collapsible accordion sections + sticky save/restore bar) at /home/z/my-project/src/components/quiz/AdminDashboard.tsx.
+    96→- File grew from 1647 lines (post-extra-imports state at task start) to 2218 lines (+571 lines for AccordionSection + Toggle + SettingsTab + 6 sections).
+    97→- `bun run lint` passes with ZERO errors and ZERO warnings. Dev server compiles cleanly (✓ Compiled in 251ms).
+    98→- Final line count: 2218 lines.
+    99→- The SettingsTab follows the exact pattern from the task spec: `useSettings(state.settings)` for local state, `update({field: value})` for changes (auto-saves to localStorage), `emit.setSettings(settings)` on Save (broadcasts to all panels via SET_SETTINGS action), `reset()` + `emit.setSettings(fresh)` on Restore Defaults.
+   100→
+   101→---
+   102→Task ID: enhance-overview-participants
+   103→Agent: full-stack-developer
+   104→Task: Enhance OverviewTab (buzz log + counters) and ParticipantsTab (table + CSV import + photos)
+   105→
+   106→Work Log:
+   107→- Read reference files: worklog.md (prior redesign notes), AdminDashboard.tsx (current state), types.ts (BuzzLogEntry/Participant with school+photoDataUrl), settings.ts (parseParticipantsCSV/readFileAsDataUrl/readFileAsText), shared.tsx (GlassCard/PremiumButton/Badge/StatCard).
+   108→- Re-read AdminDashboard.tsx and discovered the file had grown to 2219 lines (additional SettingsTab + extra imports for Clock, ImageIcon, parseParticipantsCSV, readFileAsText, readFileAsDataUrl already present).
+   109→- Edit 1 — Imports: added `useEffect`, `useRef`, `useMemo` to the react import; added 5 new lucide-react icons (`Bell`, `Radio`, `ArrowUpDown`, `ArrowUp`, `ArrowDown`); appended `BuzzLogEntry` to the type import from `@/lib/types`. Kept `Image as ImageIcon`, `Clock`, `parseParticipantsCSV`, `readFileAsDataUrl`, `readFileAsText` already imported.
+   110→- Edit 2 — Call site: changed `<OverviewTab state={state} />` to `<OverviewTab state={state} notify={notify} />` so the buzz log's "Clear Log" button can show a toast.
+   111→- Edit 3 — OverviewTab rewrite:
+   112→  * Signature: added `notify` prop + `useQuizState()` to get `emit` (used by Clear Log button).
+   113→  * Computed `totalRemaining` and `buzzLog`/`sortedBuzzLog` (sorted newest-first via `useMemo`).
+   114→  * Added `useEffect` with `logRef` to auto-scroll buzz log to top when `buzzLog.length` changes (uses ref, not setState — complies with lint rule).
+   115→  * Stat cards: extended from 4 to 6 (added "Answered" emerald CheckCircle2, "Remaining" amber Clock), grid changed from `md:grid-cols-4` to `md:grid-cols-3` (2 rows of 3 on desktop).
+   116→  * Competition Status card: added a new "Current Question" row between Timer and Current Leader. Shows cyan Q{N} badge + truncated question text when `state.currentQuestion` is set; otherwise shows italic muted "No active question".
+   117→  * New "Live Buzz Log" GlassCard (full-width, below the 2-col leaderboard+status grid) with:
+   118→    - qb-grad-blue Radio icon header + emerald pulse dot when status is RUNNING and log is non-empty.
+   119→    - Blue Badge showing event count.
+   120→    - "Clear Log" ghost button (visible only when log non-empty) with confirm() → emit.clearBuzzLog() + notify().
+   121→    - Scrollable `max-h-80 overflow-y-auto` list, each entry: HH:MM:SS timestamp (mono), color dot + participant name (truncated), R{round} badge, question text (truncated to 60 chars), result Badge (Pending amber dot+pulse / Correct emerald Check / Wrong red X), points (+X emerald or — red).
+   122→    - Empty state: centered Bell icon + "No buzz events yet."
+   123→    - `animate-fade-in` + staggered `animationDelay: i*25ms` (capped 400ms).
+   124→- Edit 4 — Participant extras helpers: added `PARTICIPANT_EXTRA_KEY`, `getParticipantExtra()`, `setParticipantExtra()`, `SortKey`, `SortDir` type aliases before ParticipantsTab section. Documented why (Prisma schema doesn't yet have school/photoDataUrl columns; localStorage persists client-side keyed by name).
+   125→- Edit 5 — ParticipantsTab rewrite:
+   126→  * Added state: `showImport`, `filter`, `sortKey` ('order' default), `sortDir` ('asc' default).
+   127→  * `filteredSorted` memo: filter by name/team/school (merging localStorage extras), sort by name (localeCompare) / score (numeric) / order (numeric), with asc/desc toggle.
+   128→  * `save()`: passes `school` + `photoDataUrl` in fetch body (forward-compat) AND calls `setParticipantExtra()` to persist them client-side before reload. Added explanatory comment about the schema gap.
+   129→  * `setSort(key)`: toggles direction if same key, otherwise switches key (score defaults to desc, others to asc).
+   130→  * Action bar: Reset All Scores (ghost) + Import CSV (secondary, Upload icon) + Add Participant (cyan, Plus).
+   131→  * Filter+sort row in GlassCard: search input (with Search icon, premium focus ring), ArrowUpDown icon + 3 SortChip pills (Name/Score/Order) showing current direction arrow, blue Badge with count.
+   132→  * Replaced 3-col card grid with card-style table:
+   133→    - Hidden on mobile, sticky header row on md+ with 6-col grid (Rank/Participant/Team/School/Score/Actions).
+   134→    - Each row is a GlassCard with `hover` (qb-hover-lift).
+   135→    - Rank column: medal colors for top 3 (gold/silver/bronze), muted for others. Mobile shows "Rank" label inline.
+   136→    - Participant column: 9×9 round avatar (img if photo exists, else initial-letter circle in participant's color), color dot + name (truncated), mobile-only meta line "team · school".
+   137→    - Team/School: desktop-only truncated text cells.
+   138→    - Score: large font-display 2xl number in participant's color, right-aligned on md+.
+   139→    - Actions: reset/edit/delete ghost icon buttons (unchanged from prior).
+   140→    - Mobile: 2-col grid (Rank | Participant+meta, Score | Actions).
+   141→  * Empty state: centered Users icon + contextual message ("No participants yet." vs "No matches for your search.").
+   142→  * Renders `<ImportCSVModal>` when `showImport` is true.
+   143→- Edit 6 — ParticipantModal rewrite:
+   144→  * Added `school` state (initialized from `initial.school` or `getParticipantExtra(initial.name).school`), `photoDataUrl` state (same pattern), `photoLoading` state, `fileInputRef`.
+   145→  * `handlePhotoChange`: validates PNG/JPEG type and 2 MB max, reads as data URL via `readFileAsDataUrl()`, resets file input value after.
+   146→  * Top of modal: Photo/Avatar section with circular 20×20 preview (img if photo, else dashed-border circle with ImageIcon placeholder or spinner while loading), Upload Photo / Change Photo secondary button (PremiumButton with `loading` state), Remove Photo red text button, format hint.
+   147→  * Renamed "Name / School" → "Name", "Team / School" → "Team (optional)", added new "School / Barangay (optional)" field.
+   148→  * onSave includes `school` and `photoDataUrl: photoDataUrl || undefined`.
+   149→- Edit 7 — Added SortChip component (toggleable sort pill with ArrowUp/ArrowDown indicator, blue active state).
+   150→- Edit 8 — Added ImportCSVModal component:
+   151→  * Wide ModalShell with Upload icon and cyan accent.
+   152→  * Textarea to paste CSV (placeholder shows example with header).
+   153→  * Hidden file input + PremiumButton "Upload .csv file" using `readFileAsText`.
+   154→  * Live row count Badge (emerald dot) using `useMemo(() => parseParticipantsCSV(csvText))`.
+   155→  * Format hint with Info icon: "name, team, school (header row required). Tab-separated also accepted."
+   156→  * `doImport`: iterates parsed rows, POSTs each to /api/participants, persists extras via setParticipantExtra, shows toast with count, calls onImported() which closes modal + reloads.
+   157→  * Save button label dynamically reflects row count ("Import 5 participants") or "Importing…" while in flight.
+   158→- Verified: `bun run lint` ran with zero errors. Dev log shows clean compiles with no errors/exceptions.
+   159→
+   160→Stage Summary:
+   161→- File grew from 2219 → 2747 lines (+528 lines).
+   162→- OverviewTab now shows 6 stat cards (3-col grid), a Current Question row in Competition Status, and a full-width Live Buzz Log card with auto-scroll-to-top, Clear Log button, and rich per-entry rendering (timestamp/color dot/name/round badge/question/result badge/points).
+   163→- ParticipantsTab now displays a card-style sortable+filterable table with photo avatars, school column, medal-colored ranks, and a CSV Import button. Filter searches across name/team/school. Sort by Name/Score/Order with asc/desc toggle.
+   164→- ParticipantModal gained a circular photo upload (PNG/JPG ≤2MB, base64 preview, Remove Photo), a School/Barangay field, and passes both to the API + localStorage for persistence.
+   165→- New ImportCSVModal accepts pasted CSV text or an uploaded .csv file, parses via parseParticipantsCSV, posts each row to /api/participants, persists extras client-side, and reloads on success.
+   166→- LocalStorage helpers (getParticipantExtra/setParticipantExtra) keyed by participant name provide client-side persistence of school + photoDataUrl without requiring Prisma schema changes; school/photoDataUrl are still sent in the API body for forward compatibility.
+   167→- Lint passes with zero errors. Dev server compiles cleanly.
+   168→
+   169→---
+   170→Task ID: admin-settings-tagalog
+   171→Agent: full-stack-developer
+   172→Task: Add audienceTheme + enableSoundEffects to SettingsTab, add Tagalog textarea to QuestionModal, update CSV export
+   173→
+   174→Work Log:
+   175→- Read reference files: worklog.md (prior work log), types.ts (AppSettings already has audienceTheme 'dark'|'light' and enableSoundEffects boolean; Question already has tagalog?: string|null), settings.ts (useSettings hook + exportQuestionsCSV), AdminDashboard.tsx (located QuestionModal at line 777, AccordionSection/Toggle helpers at 2091/2129, SettingsTab at 2170, Display Settings accordion at line 2540, ModalShell at 2659, PremiumInput/PremiumTextarea/FieldLabel at bottom of file).
+   176→- Confirmed `useState`, `Info`, `PremiumTextarea`, `FieldLabel` are already imported and available in scope — no new imports needed.
+   177→- Edit 1 — QuestionModal (lines 783-797): added `const [tagalog, setTagalog] = useState(initial?.tagalog || '')` between the `text` and `options` state declarations, and updated the onSave call to include `tagalog` in the data object: `onSave({ categoryId, text, tagalog, options, correctAnswer, points }, initial?.id)`. The QuestionsTab save function (line 649) passes `data` straight to the /api/questions POST/PUT body, so tagalog now flows through to the API and Prisma schema automatically.
+   178→- Edit 2 — QuestionModal body (after line 815): inserted a new `<FieldLabel>Tagalog (optional)</FieldLabel>` + `<PremiumTextarea rows={2}>` block directly below the English Question textarea, with the placeholder "Optional Tagalog translation shown below the English question on the Audience Display". Uses the existing PremiumTextarea and FieldLabel components.
+   179→- Edit 3 — SettingsTab Display Settings accordion: inserted a new "Audience Display Theme" segmented control block between the font-size control and the Show Scoreboard toggle. Two buttons side by side inside the same inline-flex p-1 rounded-xl qb-bg-card container as the font-size control: "Dark" (selected = qb-grad-blue with blue glow) and "Light" (selected = bg-gradient-to-r from-amber-400 to-amber-500 with amber glow). Bound to settings.audienceTheme via update({ audienceTheme: 'dark'|'light' }). Helper text with Info icon: "Light theme is optimized for outdoor use on bright LED screens in daylight."
+   180→- Edit 4 — SettingsTab Display Settings accordion: appended a new "Sound Effects" Toggle at the end of the section (after Show Team Photos toggle). Label "Sound Effects", description "Play countdown beeps during the last 5 seconds of the timer, plus buzz/score sounds.", bound to settings.enableSoundEffects via update({ enableSoundEffects: v }). Reuses the existing Toggle helper component.
+   181→- Edit 5 — settings.ts exportQuestionsCSV (lines 197-214): added `tagalog: q.tagalog || ''` to the rows map (placed between `question` and `optionA`), and added `'tagalog'` to the headers array in the toCSV call (also placed between 'question' and 'optionA'). The CSV column order is now: category, question, tagalog, optionA, optionB, optionC, optionD, correctAnswer, points, used, difficulty.
+   182→- Verified Save Settings button still works: handleSave calls `emit.setSettings(settings)` where `settings` is the full AppSettings object (which now includes the new audienceTheme and enableSoundEffects fields). No change needed there — the new fields are automatically included in the save.
+   183→- Ran `cd /home/z/my-project && bun run lint` — ZERO errors, ZERO warnings. ESLint output: `$ eslint .` with no warnings/errors reported.
+   184→- Verified dev server: dev.log shows `✓ Compiled in 851ms` and clean GET /api/state 200 responses with no compile errors after the edits.
+   185→- Lint rules respected: no setState-in-useEffect (the new useState declaration is plain state, not in an effect), all imports still used (no new imports added, no imports removed), no existing fields renamed or removed.
+   186→
+   187→Stage Summary:
+   188→- Edited 2 files: /home/z/my-project/src/components/quiz/AdminDashboard.tsx and /home/z/my-project/src/lib/settings.ts.
+   189→- SettingsTab Display Settings section now has 2 new controls: (1) Audience Display Theme segmented control (Dark/Light with blue/amber gradient selection), and (2) Sound Effects Toggle. Both wired to settings.audienceTheme and settings.enableSoundEffects via the existing update() function from useSettings hook, and included in Save Settings via the existing emit.setSettings(settings) call.
+   190→- QuestionModal now has a "Tagalog (optional)" textarea below the English Question field, backed by a `tagalog` state variable initialized from `initial?.tagalog`, and included in the onSave data object so it's sent to the /api/questions POST/PUT endpoint.
+   191→- exportQuestionsCSV now includes a `tagalog` column between `question` and `optionA` in both the row data and the headers array.
+   192→- `bun run lint` passes with ZERO errors. Dev server compiles cleanly.
+   193→- File line counts: AdminDashboard.tsx grew from 2748 to 2814 lines (+66 lines for the 3 new UI blocks). settings.ts grew from 403 to 403 lines (just added 2 lines: one for the tagalog field in rows, one for the tagalog entry in headers — the file expanded by ~2 lines).
+   194→
+   195→---
+   196→Task ID: host-panel-features
+   197→Agent: full-stack-developer
+   198→Task: Add timer beeps and Tagalog translation display to HostPanel
+   199→
+   200→Work Log:
+   201→- Read reference files: HostPanel.tsx (484 lines), sound.ts (useTimerBeeps hook signature + behavior), types.ts (Question.tagalog?: string | null and AppSettings.enableSoundEffects: boolean), worklog.md (prior agent history).
+   202→- Edit 1 — Imports: extended the existing `@/lib/sound` import from `import { sound } from '@/lib/sound'` to `import { sound, useTimerBeeps } from '@/lib/sound'`. No other imports needed changing — `useQuizState` already provides `state` with `timerRemaining`, `timerRunning`, and `settings`.
+   203→- Edit 2 — Feature 2 (timer beeps): added three lines right after the `buzzedP` derivation in the `HostPanel` component body:
+   204→    `// FEATURE 2 — Play countdown beeps on the host's laptop so they can hear them too`
+   205→    `const enableSound = state.settings?.enableSoundEffects ?? true`
+   206→    `useTimerBeeps(state.timerRemaining, state.timerRunning, enableSound)`
+   207→  The `?.` + `?? true` fallback matches the task spec and tolerates a missing/undefined settings object. The hook internally plays 880Hz beeps at t=5,4,3,2,1 and a 440Hz end beep at t=0; nothing else in the component needs to change.
+   208→- Edit 3 — Feature 4 (Tagalog display): in the `ActiveQuestion` component, found the existing `<h2 className="text-xl md:text-2xl font-bold mb-6 text-white leading-snug">{q.text}</h2>` element. Split its `mb-6` into `mb-2` so the small gap between English and Tagalog is handled by `mt-2` on the Tagalog div (avoids double-stacking margins). Inserted a conditional Tagalog block immediately after the `<h2>`:
+   209→    `{q.tagalog && (`
+   210→    `  <div className="text-base md:text-lg italic text-slate-400 mb-6 mt-2">`
+   211→    `    <span className="font-semibold not-italic">Tagalog:</span> {q.tagalog}`
+   212→    `  </div>`
+   213→    `)}`
+   214→  This matches the spec exactly: only renders when `q.tagalog` is truthy, italic muted `text-slate-400`, "Tagalog:" label bolded and non-italic, font-size `text-base md:text-lg` (one step below the question's `text-xl md:text-2xl`), and `mt-2` spacing.
+   215→- Verified no other edits: Header, EmptyActive, controls, standings, preview-vs-live banner, timer status, buzzed contestant card, and the rest of ActiveQuestion (options grid + correct-answer callout) are untouched. All existing imports remain used (sound, makeEmit, OPTION_LETTERS, Question, ExitButton, PremiumButton, Badge, useQuizState, all lucide icons).
+   216→- Ran `cd /home/z/my-project && bun run lint` — exit 0, zero errors, zero warnings.
+   217→
+   218→Stage Summary:
+   219→- HostPanel.tsx grew from 484 → 490 lines (+6 lines: 3 for the timer-beep call, 4 for the Tagalog block, minus 1 from the merged mb-6/mb-2 split).
+   220→- Feature 2: host laptop now plays countdown beeps via `useTimerBeeps(state.timerRemaining, state.timerRunning, enableSound)` gated by `state.settings.enableSoundEffects` (defaults to true).
+   221→- Feature 4: `ActiveQuestion` renders the Tagalog translation under the English question text when `q.tagalog` is present, styled per spec (italic, muted, "Tagalog:" label, slightly smaller font, mt-2 spacing).
+   222→- `bun run lint` passes with zero errors. No existing functionality was changed.
+   223→
+   224→---
+   225→Task ID: audience-display-features
+   226→Agent: full-stack-developer
+   227→Task: Add fullscreen toggle, timer beeps, Tagalog display, and light theme to AudienceDisplay
+   228→
+   229→Work Log:
+   230→- Read all reference files: AudienceDisplay.tsx (412 lines original), sound.ts (SoundEngine class with useTimerBeeps hook + countdownBeep/countdownEnd methods + setMasterEnabled), types.ts (Question.tagalog optional, AppSettings.audienceTheme 'dark'|'light', AppSettings.enableSoundEffects boolean, DEFAULT_SETTINGS has both fields), globals.css (.ad-root + .theme-light CSS classes defining ~30 --ad-* custom properties, .theme-light hides .ad-particle-canvas + .ad-mesh-blob, .theme-light overrides .ad-glass background), effects.tsx (ParticleField + ConfettiCanvas are bare <canvas> elements).
+   231→- Read prior worklog entries (redesign-admin, enhance-data-exports, settings-tab, enhance-overview-participants) to confirm design language and lint conventions.
+   232→- Edit 1 — Imports: added Maximize2, Minimize2 to lucide-react; added useTimerBeeps alongside sound to @/lib/sound import.
+   233→- Edit 2 — FEATURE 2 timer beeps: added `const enableSound = state.settings?.enableSoundEffects ?? true` at the top of AudienceDisplay; called `useTimerBeeps(state.timerRemaining, state.timerRunning, enableSound)` in the component body (single call, hooks-safe); added a useEffect that calls `sound.setMasterEnabled(enableSound)` so ALL existing sound.* calls in the effects handler are gated by a single source of truth (no per-call wrapping needed). Existing effects handler logic for confetti/sound kept 100% intact.
+   234→- Edit 3 — FEATURE 1 fullscreen: added `const [isFullscreen, setIsFullscreen] = useState(false)`; added `toggleFullscreen` callback that calls document.documentElement.requestFullscreen() / document.exitFullscreen() with try/catch + nullsafe optional chaining; added useEffect listening to `fullscreenchange` event (sets isFullscreen from document.fullscreenElement) with cleanup; added useEffect listening to window `keydown` that ignores input/textarea/select/contenteditable targets and Ctrl/Cmd/Alt combos, calls e.preventDefault() then toggleFullscreen() for the 'F' key — with cleanup.
+   235→- Edit 4 — FEATURE 5 light theme: computed `const isLightTheme = state.settings?.audienceTheme === 'light'`; applied `ad-root` class + conditional `theme-light` class to the root container (was previously a plain `fixed inset-0 overflow-hidden` div). Root background switched from hardcoded `radial-gradient(...)` to `var(--ad-bg-gradient)`.
+   236→- Edit 5 — FEATURE 5 CSS var migration: replaced every hardcoded color literal in the component with the matching var(--ad-*) reference per the spec mapping:
+   237→  * Root background → var(--ad-bg-gradient)
+   238→  * Header icon bg → var(--ad-header-icon-bg) (was qb-grad-blue class, now inline style on a plain div)
+   239→  * Header title text → var(--ad-question-text) (was text-white)
+   240→  * Header subtitle → var(--ad-subtitle-text) (was text-slate-400)
+   241→  * Round badge bg/border/text → var(--ad-badge-bg/border/text) (was qb-glass + hardcoded blue)
+   242→  * Exit button text → var(--ad-exit-text) (was text-slate-400)
+   243→  * Question card bg/border → var(--ad-card-bg/border) (was qb-glass-strong class, now ad-glass + inline vars)
+   244→  * Question text → var(--ad-question-text) (was text-white)
+   245→  * Timer ring stroke → inline `style={{ stroke: timerColor }}` on the circle (was stroke attribute; CSS var in inline style works reliably across browsers)
+   246→  * Timer number text → var(--ad-timer-text) (was hardcoded timerColor)
+   247→  * Timer color logic → var(--ad-timer-warning/mid/ring) branches (was #EF4444/#F59E0B/#22D3EE)
+   248→  * Options card bg/border/text → var(--ad-card-bg/border) and var(--ad-correct-bg/border/text) for revealed-correct
+   249→  * Option text → var(--ad-contestant-name) (was text-slate-100)
+   250→  * Footer contestant name kept p.color (semantic per-participant); score value → var(--ad-score-value) (was #22D3EE); 'points' label → var(--ad-footer-text) (was text-slate-500)
+   251→  * Footer card border/shadow on flash → var(--ad-correct-border) / var(--ad-wrong-border) when isFlash/isWrong (was #10B981 / #EF4444)
+   252→  * IdleView subtitle + 'waiting' text → var(--ad-subtitle-text) / var(--ad-footer-text)
+   253→  * ScoreboardView rows → alternating var(--ad-row-even)/var(--ad-row-odd) backgrounds; contestant name → var(--ad-contestant-name); score value → var(--ad-score-value); team label → var(--ad-subtitle-text)
+   254→  * WinnerView 'Champion' label + 'points' label → var(--ad-subtitle-text)
+   255→- Edit 6 — FEATURE 5 helper classes: added `ad-glass` class to every container that previously used qb-glass / qb-glass-strong / qb-glass-light (header round badge, exit button, idle standby pill, question card, option cards, footer contestant cards, buzzed indicator, scoreboard rows, theme badge) so the light-theme CSS override applies. Added `ad-particle-canvas` class to a wrapper div around ParticleField (ParticleField returns a bare <canvas>, so wrapping preserves the absolute inset-0 layout). Added `ad-mesh-blob` class alongside qb-mesh-blob on both animated blob divs.
+   256→- Edit 7 — FEATURE 4 Tagalog display: in QuestionView, after the English question text div, added a conditional `{q.tagalog && (<div className="text-xl md:text-3xl italic leading-tight mb-4" style={{ color: 'var(--ad-tagalog-text)' }}>{q.tagalog}</div>)}` — text-xl is ~60% of text-2xl, text-3xl is ~75% of text-4xl, satisfying the 60-70% spec; italic + centered (parent is text-center) + dimmed via var(--ad-tagalog-text); no 'Tagalog:' label prefix per spec.
+   257→- Edit 8 — FEATURE 1 UI: wrapped entire display in a `group` div (root container itself takes the group class); added hover-reveal fullscreen button container `absolute top-4 right-4 z-50 opacity-0 group-hover:opacity-100 transition-opacity duration-200` with the button styled per spec (w-10 h-10, rounded-full, rgba(0,0,0,0.5) bg, backdrop-filter blur(8px), white icon, hover:scale-110); icon switches between Maximize2 / Minimize2 based on isFullscreen; title="Press F to toggle fullscreen" attribute on the button + aria-label for accessibility.
+   258→- Edit 9 — FEATURE 5 theme badge: added `absolute top-4 left-4 z-40 text-[10px] font-semibold px-2 py-1 rounded-md ad-glass` div with var(--ad-badge-bg/border/text) showing 'Theme: Light' or 'Theme: Dark', conditionally rendered only when !isFullscreen (so it hides in fullscreen as required).
+   259→- Lint hygiene: all imports used (Maximize2, Minimize2 in fullscreen button; useTimerBeeps called once in component body; sound still used in effects handler + setMasterEnabled effect). No setState called synchronously inside useEffect — both new useEffects either call setIsFullscreen inside an event handler (not during render) or toggleFullscreen inside keydown handler. No ref access during render. Both new useEffects have cleanup functions.
+   260→- Ran `cd /home/z/my-project && bun run lint` → EXIT 0, zero errors, zero warnings. Verified dev server log shows clean polling (GET /api/state 200) with no compile errors.
+   261→
+   262→Stage Summary:
+   263→- Edited /home/z/my-project/src/components/quiz/AudienceDisplay.tsx from 412 lines to 425 lines (rewrite preserving all existing functionality).
+   264→- FEATURE 1 Fullscreen: hover-reveal pill button top-right (Maximize2/Minimize2 icons, semi-transparent dark + blur, white icon), 'F' keyboard shortcut ignoring input/textarea/select/contenteditable + Ctrl/Cmd/Alt combos, fullscreenchange listener keeping icon in sync, title + aria-label, cleanup on unmount.
+   265→- FEATURE 2 Timer Beeps: useTimerBeeps(state.timerRemaining, state.timerRunning, enableSound) called in component body; existing sound.* calls in effects handler gated via sound.setMasterEnabled(enableSound) useEffect — single source of truth.
+   266→- FEATURE 4 Tagalog: italic centered dimmed translation below English question text (text-xl md:text-3xl, 60-75% scale), only rendered when q.tagalog truthy, no 'Tagalog:' label prefix, uses var(--ad-tagalog-text).
+   267→- FEATURE 5 Light Theme: ad-root + conditional theme-light class on root container; all 25+ hardcoded color literals replaced with var(--ad-*) CSS vars; ad-glass class added to all glass elements (9 spots); ad-particle-canvas wrapper around ParticleField; ad-mesh-blob class added to both blobs; top-left 'Theme: Light/Dark' badge (z-40, hidden in fullscreen) with badge vars; theme switches instantly via polling-driven state.settings.audienceTheme — no reload needed.
+   268→- Lint passes with zero errors. Dev server compiles cleanly. Final line count: 425 lines.
+   269→

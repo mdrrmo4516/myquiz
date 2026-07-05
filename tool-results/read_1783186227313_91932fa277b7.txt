@@ -1,0 +1,1065 @@
+     1→'use client'
+     2→
+     3→import { useEffect, useRef, useState } from 'react'
+     4→import { Crown, Layers, Zap, Trophy, Radio, Maximize2, Minimize2, Mic, Lightbulb, Users } from 'lucide-react'
+     5→import { useQuizState } from '@/lib/use-quiz-state'
+     6→import { sound, useTimerBeeps } from '@/lib/sound'
+     7→import { ParticleField, ConfettiCanvas } from './effects'
+     8→import { OPTION_LETTERS, groupBySchool } from '@/lib/types'
+     9→import type { CompetitionState, Participant } from '@/lib/types'
+    10→
+    11→const CIRCUMFERENCE = 2 * Math.PI * 45
+    12→
+    13→export function AudienceDisplay({ onExit }: { onExit: () => void }) {
+    14→  const { state, effects, dismissEffect } = useQuizState()
+    15→  const confettiLaunchRef = useRef<(() => void) | null>(null)
+    16→  const cardRef = useRef<HTMLDivElement>(null)
+    17→  const [isFullscreen, setIsFullscreen] = useState(false)
+    18→
+    19→  /* ============================================================
+    20→     FEATURE 2 — Countdown timer audio beeps
+    21→     ============================================================ */
+    22→  const enableSound = state.settings?.enableSoundEffects ?? true
+    23→  useTimerBeeps(state.timerRemaining, state.timerRunning, enableSound)
+    24→
+    25→  // Gate ALL sound.* calls via master enabled flag — single source of truth.
+    26→  useEffect(() => {
+    27→    sound.setMasterEnabled(enableSound)
+    28→  }, [enableSound])
+    29→
+    30→  /* ============================================================
+    31→     FEATURE 1 — Fullscreen toggle (button + keyboard 'F' shortcut)
+    32→     ============================================================ */
+    33→  const toggleFullscreen = () => {
+    34→    try {
+    35→      if (typeof document === 'undefined') return
+    36→      if (!document.fullscreenElement) {
+    37→        document.documentElement.requestFullscreen?.().catch(() => {})
+    38→      } else {
+    39→        document.exitFullscreen?.().catch(() => {})
+    40→      }
+    41→    } catch {
+    42→      // Fail silently — fullscreen may be blocked or unsupported
+    43→    }
+    44→  }
+    45→
+    46→  useEffect(() => {
+    47→    const onFsChange = () => setIsFullscreen(!!document.fullscreenElement)
+    48→    document.addEventListener('fullscreenchange', onFsChange)
+    49→    return () => document.removeEventListener('fullscreenchange', onFsChange)
+    50→  }, [])
+    51→
+    52→  useEffect(() => {
+    53→    const onKey = (e: KeyboardEvent) => {
+    54→      if (e.key !== 'f' && e.key !== 'F') return
+    55→      // Ignore if user is typing in an input/textarea/select/contenteditable
+    56→      const t = e.target as HTMLElement | null
+    57→      if (t) {
+    58→        const tag = t.tagName
+    59→        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable) return
+    60→      }
+    61→      // Ignore modifier combos (Ctrl+F, Cmd+F, etc.)
+    62→      if (e.ctrlKey || e.metaKey || e.altKey) return
+    63→      e.preventDefault()
+    64→      toggleFullscreen()
+    65→    }
+    66→    window.addEventListener('keydown', onKey)
+    67→    return () => window.removeEventListener('keydown', onKey)
+    68→  }, [])
+    69→
+    70→  useEffect(() => {
+    71→    effects.forEach(eff => {
+    72→      switch (eff.type) {
+    73→        case 'SHOW_QUESTION': sound.whoosh(); break
+    74→        case 'TIMER_START': sound.tick(); break
+    75→        case 'TIME_UP': sound.timeUp(); break
+    76→        case 'REVEAL_ANSWER': sound.correct(); break
+    77→        case 'BUZZ_IN': sound.buzzIn(); break
+    78→        case 'ANSWER_RESULT':
+    79→          if (eff.payload?.correct) {
+    80→            sound.correct()
+    81→            // Confetti only if enabled in settings
+    82→            if (state.settings?.confettiOnCorrect !== false) {
+    83→              confettiLaunchRef.current?.()
+    84→            }
+    85→          } else {
+    86→            sound.wrong()
+    87→            if (cardRef.current) {
+    88→              cardRef.current.classList.add('animate-shake')
+    89→              setTimeout(() => cardRef.current?.classList.remove('animate-shake'), 500)
+    90→            }
+    91→          }
+    92→          break
+    93→        case 'SHOW_SCOREBOARD': sound.fanfare(); break
+    94→        case 'SHOW_WINNER':
+    95→          sound.victory()
+    96→          confettiLaunchRef.current?.()
+    97→          setTimeout(() => confettiLaunchRef.current?.(), 1500)
+    98→          setTimeout(() => confettiLaunchRef.current?.(), 3000)
+    99→          break
+   100→        case 'SCORE_ADJUST': sound.score(); break
+   101→      }
+   102→      dismissEffect(eff.id)
+   103→    })
+   104→  }, [effects, dismissEffect])
+   105→
+   106→  const total = state.timerDuration || 20
+   107→  const remaining = state.timerRemaining
+   108→  const pct = total > 0 ? 1 - remaining / total : 0
+   109→  const timerColor = remaining <= 5 && remaining > 0 ? 'var(--ad-timer-warning)'
+   110→    : remaining <= total * 0.4 && remaining > 0 ? 'var(--ad-timer-mid)'
+   111→    : 'var(--ad-timer-ring)'
+   112→  const isWarning = remaining <= 5 && remaining > 0
+   113→
+   114→  /* ============================================================
+   115→     FEATURE 5 — Light theme class on root container
+   116→     ============================================================ */
+   117→  const isLightTheme = state.settings?.audienceTheme === 'light'
+   118→  const s = state.settings
+   119→  const accentColor = s?.accentColorOverride || s?.themeColor || '#3B82F6'
+   120→  const showParticles = s?.enableParticles !== false
+   121→  const showGlow = s?.enableGlowEffects !== false
+   122→  const ringWidth = s?.timerRingWidth || 5
+   123→  const cardOpacity = (s?.questionCardOpacity ?? 100) / 100
+   124→  const bgOpacity = (s?.backgroundOpacity ?? 30) / 100
+   125→  const hasBgImage = !!s?.backgroundImageUrl
+   126→  const hideLogo = s?.hideLogo === true
+   127→  const hideCategory = s?.hideCategoryBadge === true
+   128→  const hidePoints = s?.hidePointsBadge === true
+   129→
+   130→  // Inject custom CSS from settings
+   131→  useEffect(() => {
+   132→    if (!s?.customCSS) return
+   133→    const styleEl = document.createElement('style')
+   134→    styleEl.id = 'audience-custom-css'
+   135→    styleEl.textContent = s.customCSS
+   136→    document.head.appendChild(styleEl)
+   137→    return () => { document.getElementById('audience-custom-css')?.remove() }
+   138→  }, [s?.customCSS])
+   139→
+   140→  return (
+   141→    <div
+   142→      className={`ad-root group fixed inset-0 overflow-hidden ${isLightTheme ? 'theme-light' : ''} ${!showGlow ? 'no-glow' : ''}`}
+   143→      style={{ background: hasBgImage ? 'var(--ad-bg)' : 'var(--ad-bg-gradient)' }}
+   144→    >
+   145→      {/* Custom background image */}
+   146→      {hasBgImage && (
+   147→        <div
+   148→          className="absolute inset-0 z-0 pointer-events-none"
+   149→          style={{
+   150→            backgroundImage: `url(${s!.backgroundImageUrl})`,
+   151→            backgroundSize: 'cover',
+   152→            backgroundPosition: 'center',
+   153→            opacity: bgOpacity,
+   154→          }}
+   155→        />
+   156→      )}
+   157→
+   158→      {/* Particle field (hidden in light theme or when disabled) */}
+   159→      {showParticles && (
+   160→        <div className="ad-particle-canvas absolute inset-0 z-0 pointer-events-none">
+   161→          <ParticleField density={70} />
+   162→        </div>
+   163→      )}
+   164→      <ConfettiCanvas launchRef={confettiLaunchRef} />
+   165→
+   166→      {/* Animated mesh blobs (hidden in light theme or when bg image is set) */}
+   167→      {!hasBgImage && (
+   168→        <>
+   169→          <div
+   170→            className="ad-mesh-blob qb-mesh-blob w-[700px] h-[700px] -top-60 -left-40"
+   171→            style={{ background: `radial-gradient(circle, ${accentColor}40, transparent 70%)` }}
+   172→          />
+   173→          <div
+   174→            className="ad-mesh-blob qb-mesh-blob w-[800px] h-[800px] -bottom-60 -right-40"
+   175→            style={{ background: 'radial-gradient(circle, rgba(34, 211, 238, 0.25), transparent 70%)', animationDelay: '6s' }}
+   176→          />
+   177→        </>
+   178→      )}
+   179→
+   180→      {/* FEATURE 5 — Theme badge (top-left, hidden in fullscreen) */}
+   181→      {!isFullscreen && (
+   182→        <div
+   183→          className="absolute top-4 left-4 z-40 text-[10px] font-semibold px-2 py-1 rounded-md ad-glass"
+   184→          style={{
+   185→            background: 'var(--ad-badge-bg)',
+   186→            border: '1px solid var(--ad-badge-border)',
+   187→            color: 'var(--ad-badge-text)',
+   188→          }}
+   189→        >
+   190→          Theme: {isLightTheme ? 'Light' : 'Dark'}
+   191→        </div>
+   192→      )}
+   193→
+   194→      {/* FEATURE 1 — Fullscreen toggle (hover-reveal, top-right) */}
+   195→      <div className="absolute top-4 right-4 z-50 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+   196→        <button
+   197→          onClick={toggleFullscreen}
+   198→          title="Press F to toggle fullscreen"
+   199→          aria-label="Toggle fullscreen"
+   200→          className="w-10 h-10 rounded-full flex items-center justify-center text-white transition-transform hover:scale-110"
+   201→          style={{
+   202→            background: 'rgba(0, 0, 0, 0.5)',
+   203→            backdropFilter: 'blur(8px)',
+   204→            WebkitBackdropFilter: 'blur(8px)',
+   205→          }}
+   206→        >
+   207→          {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+   208→        </button>
+   209→      </div>
+   210→
+   211→      <div className="relative z-10 w-full h-full flex flex-col">
+   212→        {/* Header — uses branding settings (logo, event banner image, themeColor) */}
+   213→        <header className="flex items-center justify-between px-6 md:px-10 py-3 md:py-4 flex-shrink-0">
+   214→          <div className="flex items-center gap-3">
+   215→            {/* Logo from settings (hidden if hideLogo is on) */}
+   216→            {!hideLogo && (
+   217→              state.settings?.logoDataUrl ? (
+   218→                <img
+   219→                  src={state.settings.logoDataUrl}
+   220→                  alt="Event logo"
+   221→                  className="object-contain animate-fade-in"
+   222→                  style={{
+   223→                    maxHeight: '48px',
+   224→                    maxWidth: '48px',
+   225→                    width: 'auto',
+   226→                  }}
+   227→                />
+   228→              ) : (
+   229→                <div
+   230→                  className="w-10 h-10 rounded-xl flex items-center justify-center shadow-lg"
+   231→                  style={{ background: accentColor, boxShadow: `0 4px 20px ${accentColor}40` }}
+   232→                >
+   233→                  <Zap className="w-5 h-5 text-white" />
+   234→                </div>
+   235→              )
+   236→            )}
+   237→            {/* Event banner image (replaces text title) */}
+   238→            <img
+   239→              src="/quiz-images/event-banner.webp"
+   240→              alt="Event banner"
+   241→              className="object-contain animate-fade-in"
+   242→              style={{ maxHeight: '56px', maxWidth: '360px', width: 'auto' }}
+   243→            />
+   244→          </div>
+   245→          <div className="flex items-center gap-3">
+   246→            <div
+   247→              className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-display font-bold text-sm ad-glass"
+   248→              style={{
+   249→                border: '1px solid var(--ad-badge-border)',
+   250→                color: 'var(--ad-badge-text)',
+   251→                background: 'var(--ad-badge-bg)',
+   252→              }}
+   253→            >
+   254→              <Layers className="w-4 h-4" />
+   255→              Round {state.round}
+   256→            </div>
+   257→            <button
+   258→              onClick={onExit}
+   259→              className="text-xs hover:opacity-80 transition-opacity px-3 py-2 rounded-lg ad-glass"
+   260→              style={{ color: 'var(--ad-exit-text)' }}
+   261→            >
+   262→              Exit
+   263→            </button>
+   264→          </div>
+   265→        </header>
+   266→
+   267→        {/* Main */}
+   268→        <main className="flex-1 flex flex-col items-center justify-center px-6 md:px-10 gap-6 overflow-y-auto overflow-x-hidden">
+   269→          {state.displayMode === 'idle' && <IdleView state={state} />}
+   270→          {state.displayMode === 'question' && state.currentQuestion && (
+   271→            <QuestionView
+   272→              state={state}
+   273→              cardRef={cardRef}
+   274→              pct={pct}
+   275→              remaining={remaining}
+   276→              timerColor={timerColor}
+   277→              isWarning={isWarning}
+   278→            />
+   279→          )}
+   280→          {state.displayMode === 'scoreboard' && (
+   281→            <ScoreboardView participants={state.participants} settings={state.settings} />
+   282→          )}
+   283→          {state.displayMode === 'winner' && state.winner && (
+   284→            <WinnerView winner={state.winner} participants={state.participants} />
+   285→          )}
+   286→        </main>
+   287→      </div>
+   288→    </div>
+   289→  )
+   290→}
+   291→
+   292→/* ============================================================
+   293→   IDLE VIEW
+   294→   ============================================================ */
+   295→function IdleView({ state }: { state: CompetitionState }) {
+   296→  const hideLogo = state.settings?.hideLogo === true
+   297→  return (
+   298→    <div className="text-center animate-blur-reveal">
+   299→      {/* Logo (if set and not hidden) */}
+   300→      {state.settings?.logoDataUrl && !hideLogo && (
+   301→        <img
+   302→          src={state.settings.logoDataUrl}
+   303→          alt="Event logo"
+   304→          className="mx-auto mb-6 rounded-2xl object-contain animate-float"
+   305→          style={{
+   306→            maxHeight: '120px',
+   307→            maxWidth: '80%',
+   308→            width: 'auto',
+   309→          }}
+   310→        />
+   311→      )}
+   312→      <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full ad-glass mb-6">
+   313→        <Radio className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+   314→        <span className="text-xs font-semibold tracking-widest uppercase text-cyan-300">Standby</span>
+   315→      </div>
+   316→      {/* Event banner image (replaces text title) */}
+   317→      <img
+   318→        src="/quiz-images/event-banner.webp"
+   319→        alt="Event banner"
+   320→        className="mx-auto mb-8 rounded-2xl object-contain animate-float"
+   321→        style={{ maxHeight: '220px', maxWidth: '80%', width: 'auto' }}
+   322→      />
+   323→      <div className="flex items-center justify-center gap-2 text-sm" style={{ color: 'var(--ad-footer-text)' }}>
+   324→        <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+   325→        <span>Waiting for the Game Host to start the next question…</span>
+   326→      </div>
+   327→    </div>
+   328→  )
+   329→}
+   330→
+   331→/* ============================================================
+   332→   QUESTION VIEW — redesigned to match reference image
+   333→   Layout: question card on top, 2×2 answer grid below with
+   334→   the circular timer positioned in the CENTER of the grid
+   335→   (between the 4 options, like a 5th center cell).
+   336→   ============================================================ */
+   337→
+   338→// Map audienceFontSize setting to Tailwind text size classes
+   339→// Sizes are optimized for projection — large enough to read from the back of a room
+   340→function fontSizeClasses(size: 'small' | 'medium' | 'large' | undefined) {
+   341→  switch (size) {
+   342→    case 'small': return { question: 'text-2xl md:text-4xl lg:text-5xl', tagalog: 'text-xl md:text-3xl lg:text-4xl', oral: 'text-2xl md:text-4xl' }
+   343→    case 'large': return { question: 'text-3xl md:text-5xl lg:text-6xl', tagalog: 'text-2xl md:text-4xl lg:text-5xl', oral: 'text-3xl md:text-5xl' }
+   344→    default: return { question: 'text-3xl md:text-4xl lg:text-5xl', tagalog: 'text-xl md:text-3xl lg:text-4xl', oral: 'text-2xl md:text-4xl' }
+   345→  }
+   346→}
+   347→
+   348→function QuestionView({
+   349→  state, cardRef, pct, remaining, timerColor, isWarning,
+   350→}: {
+   351→  state: CompetitionState
+   352→  cardRef: React.RefObject<HTMLDivElement>
+   353→  pct: number
+   354→  remaining: number
+   355→  timerColor: string
+   356→  isWarning: boolean
+   357→}) {
+   358→  const q = state.currentQuestion!
+   359→  const fsc = fontSizeClasses(state.settings?.audienceFontSize)
+   360→  const stg = state.settings
+   361→  const hideCategory = stg?.hideCategoryBadge === true
+   362→  const hidePoints = stg?.hidePointsBadge === true
+   363→  const cardOpacity = (stg?.questionCardOpacity ?? 100) / 100
+   364→  const ringWidth = stg?.timerRingWidth || 5
+   365→  const showGlow = stg?.enableGlowEffects !== false
+   366→  const accentColor = stg?.accentColorOverride || stg?.themeColor || '#3B82F6'
+   367→
+   368→  /* ════════════════════════════════════════════════════════════
+   369→     ORAL QUESTION (Final Round)
+   370→     No multiple choice. Just the question + a microphone indicator.
+   371→     After the host reveals the answer, show the answerText and the
+   372→     explanation (if any).
+   373→     ════════════════════════════════════════════════════════════ */
+   374→  if (q.questionType === 'oral') {
+   375→    return (
+   376→      <div
+   377→        ref={cardRef}
+   378→        className="w-full md:w-[80vw] rounded-2xl md:rounded-3xl px-8 py-7 md:px-12 md:py-10 text-center animate-card-reveal relative overflow-hidden ad-glass"
+   379→        style={{
+   380→          background: 'var(--ad-card-bg)',
+   381→          border: '1px solid var(--ad-card-border)',
+   382→        }}
+   383→      >
+   384→        {/* Glow accent */}
+   385→        <div
+   386→          className="absolute -top-16 -right-16 w-48 h-48 rounded-full blur-3xl opacity-20"
+   387→          style={{ background: q.categoryColor }}
+   388→        />
+   389→        <div className="relative flex flex-col items-center gap-3 md:gap-5">
+   390→          {/* Category + points badges */}
+   391→          <div className="flex items-center gap-2 flex-wrap justify-center">
+   392→            <div
+   393→              className="inline-block px-3 py-1 rounded-full text-[10px] md:text-xs font-bold uppercase tracking-widest"
+   394→              style={{
+   395→                background: `${q.categoryColor}18`,
+   396→                color: q.categoryColor,
+   397→                border: `1px solid ${q.categoryColor}50`,
+   398→              }}
+   399→            >
+   400→              {q.categoryName}
+   401→            </div>
+   402→            <span
+   403→              className="px-4 py-1.5 rounded-lg text-xs md:text-sm font-bold uppercase tracking-widest"
+   404→              style={{
+   405→                background: 'var(--ad-badge-bg)',
+   406→                color: 'var(--ad-badge-text)',
+   407→                border: '1px solid var(--ad-badge-border)',
+   408→              }}
+   409→            >
+   410→              {q.points} points
+   411→            </span>
+   412→          </div>
+   413→
+   414→          {/* Oral Round indicator */}
+   415→          <div
+   416→            className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm md:text-base font-bold uppercase tracking-widest"
+   417→            style={{
+   418→              background: 'rgba(245, 158, 11, 0.12)',
+   419→              color: '#F59E0B',
+   420→              border: '1px solid rgba(245, 158, 11, 0.4)',
+   421→            }}
+   422→          >
+   423→            <Mic className="w-4 h-4 md:w-5 md:h-5" />
+   424→            Oral Round
+   425→          </div>
+   426→
+   427→          {/* Question text */}
+   428→          <div
+   429→            className={`${fsc.question} font-bold leading-tight`}
+   430→            style={{ color: 'var(--ad-question-text)' }}
+   431→          >
+   432→            {q.text}
+   433→          </div>
+   434→
+   435→          {/* Tagalog translation (optional) */}
+   436→          {q.tagalog && (
+   437→            <div
+   438→              className={`${fsc.tagalog} italic leading-tight`}
+   439→              style={{ color: 'var(--ad-tagalog-text)' }}
+   440→            >
+   441→              {q.tagalog}
+   442→            </div>
+   443→          )}
+   444→
+   445→          {/* After reveal: correct answer + explanation */}
+   446→          {state.answerRevealed && (
+   447→            <div className="w-full mt-3 md:mt-4 flex flex-col items-stretch gap-3 md:gap-4 animate-fade-in">
+   448→              {q.answerText && (
+   449→                <div
+   450→                  className="w-full rounded-2xl p-4 md:p-5 text-left"
+   451→                  style={{
+   452→                    background: 'var(--ad-correct-bg)',
+   453→                    border: '1px solid var(--ad-correct-border)',
+   454→                  }}
+   455→                >
+   456→                  <div
+   457→                    className="text-xs md:text-sm font-bold uppercase tracking-widest mb-1.5"
+   458→                    style={{ color: 'var(--ad-correct-text)' }}
+   459→                  >
+   460→                    ✓ Correct Answer
+   461→                  </div>
+   462→                  <div
+   463→                    className="text-base md:text-xl font-bold leading-tight"
+   464→                    style={{ color: 'var(--ad-question-text)' }}
+   465→                  >
+   466→                    {q.answerText}
+   467→                  </div>
+   468→                </div>
+   469→              )}
+   470→              {q.explanation && (
+   471→                <div
+   472→                  className="w-full rounded-2xl p-4 md:p-5 text-left"
+   473→                  style={{
+   474→                    background: 'rgba(245, 158, 11, 0.08)',
+   475→                    border: '1px solid rgba(245, 158, 11, 0.25)',
+   476→                  }}
+   477→                >
+   478→                  <div
+   479→                    className="text-xs md:text-sm font-bold uppercase tracking-widest mb-1.5 flex items-center gap-1.5"
+   480→                    style={{ color: '#F59E0B' }}
+   481→                  >
+   482→                    <Lightbulb className="w-4 h-4" />
+   483→                    Explanation
+   484→                  </div>
+   485→                  <div
+   486→                    className="text-sm md:text-base italic leading-relaxed"
+   487→                    style={{ color: 'var(--ad-tagalog-text)' }}
+   488→                  >
+   489→                    {q.explanation}
+   490→                  </div>
+   491→                </div>
+   492→              )}
+   493→            </div>
+   494→          )}
+   495→        </div>
+   496→      </div>
+   497→    )
+   498→  }
+   499→
+   500→  /* ════════════════════════════════════════════════════════════
+   501→     NORMAL TEXT/IMAGE QUESTION
+   502→     Question card on top, 2×2 answer grid with center timer, and
+   503→     (after reveal) the explanation card below the grid.
+   504→     ════════════════════════════════════════════════════════════ */
+   505→  return (
+   506→    <div className="w-full md:w-[80vw] flex flex-col items-center gap-5 md:gap-6">
+   507→      {/* ── Question card (top, wide) ── */}
+   508→      <div
+   509→        ref={cardRef}
+   510→        className={`rounded-2xl md:rounded-3xl px-8 py-7 md:px-12 md:py-10 w-full text-center animate-card-reveal relative overflow-hidden ad-glass ${showGlow ? '' : 'no-glow'}`}
+   511→        style={{
+   512→          background: 'var(--ad-card-bg)',
+   513→          border: '1px solid var(--ad-card-border)',
+   514→          opacity: cardOpacity,
+   515→        }}
+   516→      >
+   517→        {/* Glow accent (hidden when glow effects disabled) */}
+   518→        {showGlow && (
+   519→          <div
+   520→            className="absolute -top-16 -right-16 w-48 h-48 rounded-full blur-3xl opacity-20"
+   521→            style={{ background: q.categoryColor }}
+   522→          />
+   523→        )}
+   524→        <div className="relative">
+   525→          {/* Category badge (hidden if configured) */}
+   526→          {!hideCategory && (
+   527→            <div
+   528→              className="inline-block px-4 py-1.5 rounded-full text-xs md:text-sm font-bold uppercase tracking-widest mb-4 md:mb-5"
+   529→              style={{
+   530→                background: `${q.categoryColor}18`,
+   531→                color: q.categoryColor,
+   532→                border: `1px solid ${q.categoryColor}50`,
+   533→              }}
+   534→            >
+   535→              {q.categoryName}
+   536→            </div>
+   537→          )}
+   538→          {/* Image (image identification questions) — shown inside the
+   539→              question card so contestants can see it together with the
+   540→              question text and the 2×2 answer grid below. */}
+   541→          {q.questionType === 'image' && q.imageUrl && (
+   542→            <div className="flex justify-center mb-4 md:mb-5">
+   543→              <div className="bg-white rounded-2xl p-3 shadow-xl inline-flex">
+   544→                <img
+   545→                  src={q.imageUrl}
+   546→                  alt="Identify this image"
+   547→                  className="max-h-[35vh] w-auto max-w-full object-contain rounded-lg"
+   548→                />
+   549→              </div>
+   550→            </div>
+   551→          )}
+   552→          {/* English question text + Tagalog translation.
+   553→              For image-identification questions these are hidden on the
+   554→              audience display (shown only on the Host panel) so contestants
+   555→              focus on identifying the image. A short caption replaces them. */}
+   556→          {q.questionType === 'image' ? (
+   557→            <div
+   558→              className="text-lg md:text-2xl font-bold leading-tight mb-3 md:mb-4"
+   559→              style={{ color: 'var(--ad-question-text)' }}
+   560→            >
+   561→              Identify the image…
+   562→            </div>
+   563→          ) : (
+   564→            <>
+   565→              <div
+   566→                className={`${fsc.question} font-bold leading-tight mb-2 md:mb-3`}
+   567→                style={{ color: 'var(--ad-question-text)' }}
+   568→              >
+   569→                {q.text}
+   570→              </div>
+   571→              {q.tagalog && (
+   572→                <div
+   573→                  className={`${fsc.tagalog} italic leading-tight mb-3 md:mb-4`}
+   574→                  style={{ color: 'var(--ad-tagalog-text)' }}
+   575→                >
+   576→                  {q.tagalog}
+   577→                </div>
+   578→              )}
+   579→            </>
+   580→          )}
+   581→          {/* Points badge (hidden if configured) */}
+   582→          {!hidePoints && (
+   583→            <div className="inline-flex items-center gap-2">
+   584→            <span
+   585→              className="px-4 py-1.5 rounded-lg text-xs md:text-sm font-bold uppercase tracking-widest"
+   586→              style={{
+   587→                background: 'var(--ad-badge-bg)',
+   588→                color: 'var(--ad-badge-text)',
+   589→                border: '1px solid var(--ad-badge-border)',
+   590→              }}
+   591→            >
+   592→              {q.points} points
+   593→            </span>
+   594→            </div>
+   595→          )}
+   596→        </div>
+   597→      </div>
+   598→
+   599→      {/* ── Answer grid + center timer ──
+   600→          Uses a 3-column grid: [A] [timer] [B] / [C] [timer] [D]
+   601→          The timer spans the middle column and both rows. */}
+   602→      <div
+   603→        className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] md:grid-rows-2 gap-4 md:gap-5 w-full items-stretch justify-items-center"
+   604→      >
+   605→        {q.options.map((opt, i) => {
+   606→          const isCorrect = state.answerRevealed && i === q.correctAnswer
+   607→          // Layout: A(0)=top-left, B(1)=top-right, C(2)=bottom-left, D(3)=bottom-right
+   608→          const gridPos = i === 0
+   609→            ? 'md:col-start-1 md:row-start-1'
+   610→            : i === 1
+   611→            ? 'md:col-start-3 md:row-start-1'
+   612→            : i === 2
+   613→            ? 'md:col-start-1 md:row-start-2'
+   614→            : 'md:col-start-3 md:row-start-2'
+   615→          return (
+   616→            <div
+   617→              key={i}
+   618→              className={`flex items-center gap-4 md:gap-5 px-5 py-5 md:px-7 md:py-6 rounded-xl md:rounded-2xl border-2 transition-all duration-300 animate-option-slide ad-glass w-full ${gridPos}`}
+   619→              style={{
+   620→                borderColor: isCorrect ? 'var(--ad-correct-border)' : 'var(--ad-card-border)',
+   621→                background: isCorrect ? 'var(--ad-correct-bg)' : 'var(--ad-card-bg)',
+   622→                animationDelay: `${i * 0.1}s`,
+   623→              }}
+   624→            >
+   625→              <div
+   626→                className="w-14 h-14 md:w-16 md:h-16 rounded-xl md:rounded-2xl flex items-center justify-center font-display font-black text-2xl md:text-3xl flex-shrink-0"
+   627→                style={{
+   628→                  background: isCorrect ? 'rgba(16, 185, 129, 0.2)' : 'rgba(148, 163, 184, 0.08)',
+   629→                  border: `1px solid ${isCorrect ? 'rgba(16, 185, 129, 0.4)' : 'rgba(148, 163, 184, 0.2)'}`,
+   630→                  color: isCorrect ? 'var(--ad-correct-text)' : '#94A3B8',
+   631→                }}
+   632→              >
+   633→                {OPTION_LETTERS[i]}
+   634→              </div>
+   635→              <span
+   636→                className="font-semibold text-xl md:text-2xl lg:text-3xl"
+   637→                style={{ color: 'var(--ad-contestant-name)' }}
+   638→              >
+   639→                {opt.text}
+   640→              </span>
+   641→            </div>
+   642→          )
+   643→        })}
+   644→
+   645→        {/* ── Center timer (spans middle column, both rows) ── */}
+   646→        <div
+   647→          className={`md:col-start-2 md:row-start-1 md:row-span-2 flex items-center justify-center ${isWarning ? 'animate-timer-pulse' : ''} my-2 md:my-0`}
+   648→        >
+   649→          <div className="relative w-36 h-36 md:w-48 md:h-48 lg:w-56 lg:h-56 flex-shrink-0">
+   650→            <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+   651→              <circle cx="50" cy="50" r="45" fill="none" stroke="rgba(148, 163, 184, 0.08)" strokeWidth="4" />
+   652→              <circle
+   653→                cx="50" cy="50" r="45" fill="none" strokeWidth={ringWidth} strokeLinecap="round"
+   654→                strokeDasharray={CIRCUMFERENCE}
+   655→                strokeDashoffset={pct * CIRCUMFERENCE}
+   656→                style={{
+   657→                  stroke: timerColor,
+   658→                  transition: 'stroke-dashoffset 1s linear, stroke 0.3s',
+   659→                  filter: `drop-shadow(0 0 8px ${timerColor})`,
+   660→                }}
+   661→              />
+   662→            </svg>
+   663→            <div
+   664→              className="absolute inset-0 flex items-center justify-center font-display font-black text-5xl md:text-6xl lg:text-7xl"
+   665→              style={{ color: 'var(--ad-timer-text)', textShadow: `0 0 20px ${timerColor}40` }}
+   666→            >
+   667→              {state.timerRunning || remaining > 0 ? remaining : '--'}
+   668→            </div>
+   669→          </div>
+   670→        </div>
+   671→      </div>
+   672→
+   673→      {/* ── Explanation (after answer reveal, applies to all question types) ── */}
+   674→      {state.answerRevealed && q.explanation && (
+   675→        <div
+   676→          className="w-full max-w-3xl rounded-2xl p-4 md:p-5 text-left animate-fade-in ad-glass"
+   677→          style={{
+   678→            background: 'rgba(245, 158, 11, 0.08)',
+   679→            border: '1px solid rgba(245, 158, 11, 0.25)',
+   680→          }}
+   681→        >
+   682→          <div
+   683→            className="text-xs md:text-sm font-bold uppercase tracking-widest mb-1.5 flex items-center gap-1.5"
+   684→            style={{ color: '#F59E0B' }}
+   685→          >
+   686→            <Lightbulb className="w-4 h-4" />
+   687→            Explanation
+   688→          </div>
+   689→          <div
+   690→            className="text-sm md:text-base italic leading-relaxed"
+   691→            style={{ color: 'var(--ad-tagalog-text)' }}
+   692→          >
+   693→            {q.explanation}
+   694→          </div>
+   695→        </div>
+   696→      )}
+   697→
+   698→      {/* Buzzed contestant indicator */}
+   699→      {state.buzzedParticipantId && (() => {
+   700→        const p = state.participants.find(x => x.id === state.buzzedParticipantId)
+   701→        if (!p) return null
+   702→        return (
+   703→          <div
+   704→            className="px-5 py-2.5 rounded-2xl border-2 font-bold text-base md:text-lg animate-pulse-border ad-glass"
+   705→            style={{
+   706→              borderColor: p.color,
+   707→              color: p.color,
+   708→              boxShadow: `0 0 40px ${p.color}40`,
+   709→            }}
+   710→          >
+   711→            <Radio className="w-4 h-4 inline mr-2" />
+   712→            {p.name} is answering…
+   713→          </div>
+   714→        )
+   715→      })()}
+   716→    </div>
+   717→  )
+   718→}
+   719→
+   720→/* ============================================================
+   721→   SCOREBOARD VIEW — grouped by school (no duplicates)
+   722→   ============================================================ */
+   723→function ScoreboardView({ participants, settings }: { participants: Participant[]; settings?: any }) {
+   724→  const schools = groupBySchool(participants)
+   725→  const medalColors = ['#F59E0B', '#CBD5E1', '#D97706']
+   726→  // Top 3 are shown in one podium-style row; the rest in a 3-column grid.
+   727→  const top3 = schools.slice(0, 3)
+   728→  const rest = schools.slice(3)
+   729→  return (
+   730→    <div className="w-full md:w-[80vw] animate-blur-reveal flex flex-col items-center">
+   731→      {/* Header */}
+   732→      <div className="text-center mb-6 md:mb-8">
+   733→        <div className="inline-flex items-center justify-center w-14 h-14 md:w-16 md:h-16 rounded-2xl qb-grad-amber shadow-lg shadow-amber-500/30 mb-3 md:mb-4 animate-float">
+   734→          <Trophy className="w-8 h-8 md:w-9 md:h-9 text-white" />
+   735→        </div>
+   736→        <h2 className="font-display text-3xl md:text-5xl lg:text-6xl font-black qb-text-gradient-blue">SCHOOL SCOREBOARD</h2>
+   737→      </div>
+   738→
+   739→      {/* ── Top 3 — podium layout ──
+   740→          Row 1: 1st place (centered, featured)
+   741→          Row 2: 2nd and 3rd (2-column grid) */}
+   742→      <div className="flex flex-col gap-3 md:gap-5 w-full mb-5 md:mb-7">
+   743→        {/* Row 1 — 1st place */}
+   744→        {top3[0] && (
+   745→          <div className="flex justify-center w-full">
+   746→            <div
+   747→              key={top3[0].schoolName}
+   748→              className="flex flex-col items-center text-center rounded-2xl md:rounded-3xl animate-fade-in ad-glass qb-hover-lift px-5 py-5 md:px-10 md:py-8 w-full md:w-[60%]"
+   749→              style={{
+   750→                borderColor: 'rgba(245, 158, 11, 0.7)',
+   751→                borderWidth: '2px',
+   752→                borderStyle: 'solid',
+   753→                boxShadow: '0 16px 48px rgba(245, 158, 11, 0.35)',
+   754→                animationDelay: '0s',
+   755→                background: 'var(--ad-row-even)',
+   756→              }}
+   757→            >
+   758→              {/* Rank medal */}
+   759→              <div
+   760→                className="w-16 h-16 md:w-20 md:h-20 rounded-full flex items-center justify-center font-display font-black text-3xl md:text-5xl mb-3 md:mb-4"
+   761→                style={{
+   762→                  background: `${medalColors[0]}22`,
+   763→                  border: `3px solid ${medalColors[0]}`,
+   764→                  color: medalColors[0],
+   765→                  boxShadow: `0 0 24px ${medalColors[0]}50`,
+   766→                }}
+   767→              >
+   768→                1
+   769→              </div>
+   770→              {/* Color dot + school name */}
+   771→              <div className="flex items-center justify-center gap-2 mb-1.5 min-w-0">
+   772→                <div
+   773→                  className="w-3 h-3 md:w-3.5 md:h-3.5 rounded-full flex-shrink-0"
+   774→                  style={{ background: top3[0].color, boxShadow: `0 0 10px ${top3[0].color}80` }}
+   775→                />
+   776→                <div
+   777→                  className="font-bold text-lg md:text-2xl lg:text-3xl truncate leading-tight"
+   778→                  style={{ color: 'var(--ad-contestant-name)' }}
+   779→                >
+   780→                  {top3[0].schoolName}
+   781→                </div>
+   782→              </div>
+   783→              {/* Students */}
+   784→              <div
+   785→                className="text-xs md:text-sm truncate leading-tight mb-3 md:mb-4 w-full"
+   786→                style={{ color: 'var(--ad-subtitle-text)' }}
+   787→              >
+   788→                {top3[0].students.map(st => st.name).join(', ')}
+   789→              </div>
+   790→              {/* Score */}
+   791→              <div
+   792→                className="font-display font-black text-4xl md:text-6xl lg:text-7xl tabular-nums"
+   793→                style={{
+   794→                  color: 'var(--ad-score-value)',
+   795→                  textShadow: `0 0 20px ${top3[0].color}60`,
+   796→                }}
+   797→              >
+   798→                {top3[0].score}
+   799→              </div>
+   800→            </div>
+   801→          </div>
+   802→        )}
+   803→
+   804→        {/* Row 2 — 2nd and 3rd (inline: medal, dot, name, score) */}
+   805→        {top3.length > 1 && (
+   806→          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-5 w-full">
+   807→            {top3.slice(1).map((s, i) => {
+   808→              const rank = i + 2
+   809→              return (
+   810→                <div
+   811→                  key={s.schoolName}
+   812→                  className="flex items-center gap-3 md:gap-4 rounded-2xl md:rounded-3xl animate-fade-in ad-glass qb-hover-lift px-3 md:px-5 py-3 md:py-4"
+   813→                  style={{
+   814→                    borderColor: `${medalColors[i + 1]}50`,
+   815→                    borderWidth: '1px',
+   816→                    borderStyle: 'solid',
+   817→                    boxShadow: `0 4px 20px ${medalColors[i + 1]}15`,
+   818→                    animationDelay: `${(i + 1) * 0.1}s`,
+   819→                    background: 'var(--ad-row-odd)',
+   820→                  }}
+   821→                >
+   822→                  {/* Rank medal (inline) */}
+   823→                  <div
+   824→                    className="w-11 h-11 md:w-14 md:h-14 rounded-full flex items-center justify-center font-display font-black text-xl md:text-3xl flex-shrink-0"
+   825→                    style={{
+   826→                      background: `${medalColors[i + 1]}22`,
+   827→                      border: `2px solid ${medalColors[i + 1]}`,
+   828→                      color: medalColors[i + 1],
+   829→                      boxShadow: `0 0 20px ${medalColors[i + 1]}40`,
+   830→                    }}
+   831→                  >
+   832→                    {rank}
+   833→                  </div>
+   834→                  {/* Color dot */}
+   835→                  <div
+   836→                    className="w-2.5 h-2.5 md:w-3 md:h-3 rounded-full flex-shrink-0"
+   837→                    style={{ background: s.color, boxShadow: `0 0 8px ${s.color}80` }}
+   838→                  />
+   839→                  {/* School name + students (flexible, truncates) */}
+   840→                  <div className="min-w-0 flex-1 flex flex-col">
+   841→                    <div
+   842→                      className="font-bold text-sm md:text-lg lg:text-xl truncate leading-tight"
+   843→                      style={{ color: 'var(--ad-contestant-name)' }}
+   844→                    >
+   845→                      {s.schoolName}
+   846→                    </div>
+   847→                    <div
+   848→                      className="text-[10px] md:text-xs truncate leading-tight"
+   849→                      style={{ color: 'var(--ad-subtitle-text)' }}
+   850→                    >
+   851→                      {s.students.map(st => st.name).join(', ')}
+   852→                    </div>
+   853→                  </div>
+   854→                  {/* Score (inline, right-aligned) */}
+   855→                  <div
+   856→                    className="font-display font-black text-2xl md:text-3xl lg:text-4xl tabular-nums flex-shrink-0"
+   857→                    style={{
+   858→                      color: 'var(--ad-score-value)',
+   859→                      textShadow: `0 0 16px ${s.color}50`,
+   860→                    }}
+   861→                  >
+   862→                    {s.score}
+   863→                  </div>
+   864→                </div>
+   865→              )
+   866→            })}
+   867→          </div>
+   868→        )}
+   869→      </div>
+   870→
+   871→      {/* ── Rest — 3-column grid (rank 4+) ── */}
+   872→      {rest.length > 0 && (
+   873→        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 md:gap-3 w-full">
+   874→          {rest.map((s, i) => (
+   875→            <div
+   876→              key={s.schoolName}
+   877→              className="flex items-center gap-3 rounded-xl md:rounded-2xl animate-fade-in ad-glass px-3 md:px-4 py-2.5 md:py-3"
+   878→              style={{
+   879→                borderColor: `${s.color}30`,
+   880→                borderWidth: '1px',
+   881→                borderStyle: 'solid',
+   882→                animationDelay: `${(i + 3) * 0.08}s`,
+   883→                background: i % 2 === 0 ? 'var(--ad-row-even)' : 'var(--ad-row-odd)',
+   884→              }}
+   885→            >
+   886→              {/* Rank */}
+   887→              <div
+   888→                className="font-display font-black text-lg md:text-xl text-center flex-shrink-0 w-7"
+   889→                style={{ color: '#64748B' }}
+   890→              >
+   891→                {i + 4}
+   892→              </div>
+   893→              {/* Color dot */}
+   894→              <div
+   895→                className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+   896→                style={{ background: s.color, boxShadow: `0 0 8px ${s.color}80` }}
+   897→              />
+   898→              {/* School name + students */}
+   899→              <div className="min-w-0 flex-1 flex flex-col">
+   900→                <div
+   901→                  className="font-bold text-sm md:text-base truncate leading-tight"
+   902→                  style={{ color: 'var(--ad-contestant-name)' }}
+   903→                >
+   904→                  {s.schoolName}
+   905→                </div>
+   906→                <div
+   907→                  className="text-[10px] md:text-xs truncate leading-tight"
+   908→                  style={{ color: 'var(--ad-subtitle-text)' }}
+   909→                >
+   910→                  {s.students.map(st => st.name).join(', ')}
+   911→                </div>
+   912→              </div>
+   913→              {/* Score */}
+   914→              <div
+   915→                className="font-display font-black text-lg md:text-xl tabular-nums flex-shrink-0"
+   916→                style={{
+   917→                  color: 'var(--ad-score-value)',
+   918→                  textShadow: `0 0 12px ${s.color}40`,
+   919→                }}
+   920→              >
+   921→                {s.score}
+   922→              </div>
+   923→            </div>
+   924→          ))}
+   925→        </div>
+   926→      )}
+   927→    </div>
+   928→  )
+   929→}
+   930→
+   931→/* ============================================================
+   932→   WINNER VIEW — highlights winning school + top 3 students
+   933→   If there's a tie for 1st place, shows all tied schools and
+   934→   a "TIE BREAKER ROUND" message instead of a single champion.
+   935→   ============================================================ */
+   936→function WinnerView({ winner, participants }: { winner: Participant; participants: Participant[] }) {
+   937→  const schools = groupBySchool(participants)
+   938→  const topScore = schools.length > 0 ? schools[0].score : 0
+   939→  const tiedSchools = schools.filter(s => s.score === topScore && topScore > 0)
+   940→  const isTie = tiedSchools.length > 1
+   941→
+   942→  // ── TIE BREAKER VIEW ──
+   943→  if (isTie) {
+   944→    return (
+   945→      <div className="text-center flex flex-col items-center gap-5 md:gap-6 animate-blur-reveal w-full max-w-4xl">
+   946→        {/* Warning icon */}
+   947→        <div className="w-20 h-20 md:w-24 md:h-24 rounded-3xl flex items-center justify-center shadow-2xl animate-float"
+   948→          style={{ background: 'linear-gradient(135deg, #F59E0B, #EF4444)', boxShadow: '0 8px 40px rgba(245, 158, 11, 0.4)' }}
+   949→        >
+   950→          <Trophy className="w-10 h-10 md:w-12 md:h-12 text-white" />
+   951→        </div>
+   952→
+   953→        {/* Tie message */}
+   954→        <div className="text-lg md:text-2xl tracking-[0.3em] uppercase font-bold" style={{ color: 'var(--ad-subtitle-text)' }}>
+   955→          We Have a Tie!
+   956→        </div>
+   957→
+   958→        {/* Tied score */}
+   959→        <div className="font-display text-3xl md:text-5xl font-black qb-text-gradient-blue">
+   960→          {topScore} <span className="text-lg md:text-xl" style={{ color: 'var(--ad-subtitle-text)' }}>points</span>
+   961→        </div>
+   962→
+   963→        {/* Tied school names */}
+   964→        <div className="flex flex-wrap items-center justify-center gap-3 md:gap-4 mt-2">
+   965→          {tiedSchools.map((s, i) => (
+   966→            <div
+   967→              key={s.schoolName}
+   968→              className="flex items-center gap-2.5 px-5 py-3 rounded-2xl ad-glass animate-fade-in"
+   969→              style={{
+   970→                borderColor: `${s.color}50`,
+   971→                borderWidth: '2px',
+   972→                borderStyle: 'solid',
+   973→                boxShadow: `0 0 30px ${s.color}30`,
+   974→                animationDelay: `${i * 0.15}s`,
+   975→              }}
+   976→            >
+   977→              <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: s.color, boxShadow: `0 0 12px ${s.color}` }} />
+   978→              <span className="font-display font-black text-xl md:text-2xl" style={{ color: s.color }}>
+   979→                {s.schoolName}
+   980→              </span>
+   981→            </div>
+   982→          ))}
+   983→        </div>
+   984→
+   985→        {/* Tie breaker message */}
+   986→        <div
+   987→          className="mt-6 px-6 md:px-8 py-4 md:py-5 rounded-2xl animate-pulse-border"
+   988→          style={{
+   989→            background: 'rgba(245, 158, 11, 0.1)',
+   990→            border: '2px solid rgba(245, 158, 11, 0.4)',
+   991→          }}
+   992→        >
+   993→          <div className="flex items-center justify-center gap-2.5">
+   994→            <Trophy className="w-5 h-5 md:w-6 md:h-6 text-amber-400" />
+   995→            <span className="font-display font-black text-lg md:text-2xl text-amber-300 uppercase tracking-widest">
+   996→              Tie Breaker Round Required
+   997→            </span>
+   998→          </div>
+   999→          <div className="text-xs md:text-sm text-amber-200/70 mt-2 max-w-md">
+  1000→            {tiedSchools.length} schools are tied with {topScore} points. A clincher / tie-breaker round must be played to determine the champion.
+  1001→          </div>
+  1002→        </div>
+  1003→      </div>
+  1004→    )
+  1005→  }
+  1006→
+  1007→  // ── SINGLE WINNER VIEW ──
+  1008→  const winningSchool = schools[0]
+  1009→  const topStudents = winningSchool ? winningSchool.students.slice(0, 3) : []
+  1010→
+  1011→  return (
+  1012→    <div className="text-center flex flex-col items-center gap-4 md:gap-5 animate-blur-reveal">
+  1013→      {/* Crown */}
+  1014→      <div className="w-20 h-20 md:w-28 md:h-28 rounded-3xl qb-grad-amber flex items-center justify-center shadow-2xl shadow-amber-500/40 animate-float">
+  1015→        <Crown className="w-10 h-10 md:w-14 md:h-14 text-white" />
+  1016→      </div>
+  1017→      <div className="text-lg md:text-xl tracking-[0.4em] uppercase font-semibold" style={{ color: 'var(--ad-subtitle-text)' }}>
+  1018→        Champion School
+  1019→      </div>
+  1020→
+  1021→      {/* School name — highlighted */}
+  1022→      <div
+  1023→        className="font-display text-4xl md:text-6xl lg:text-7xl font-black animate-winner-pulse"
+  1024→        style={{ color: winningSchool ? winningSchool.color : winner.color }}
+  1025→      >
+  1026→        {winningSchool ? winningSchool.schoolName : winner.name}
+  1027→      </div>
+  1028→
+  1029→      {/* Score */}
+  1030→      <div className="font-display text-2xl md:text-4xl lg:text-5xl font-bold qb-text-gradient-blue">
+  1031→        {winningSchool ? winningSchool.score : winner.score} <span className="text-base md:text-xl lg:text-2xl" style={{ color: 'var(--ad-subtitle-text)' }}>points</span>
+  1032→      </div>
+  1033→
+  1034→      {/* Top 3 students */}
+  1035→      {topStudents.length > 0 && (
+  1036→        <div className="mt-4 md:mt-6 flex flex-col items-center gap-2">
+  1037→          <div className="flex items-center gap-2 text-sm md:text-base font-semibold" style={{ color: 'var(--ad-subtitle-text)' }}>
+  1038→            <Users className="w-4 h-4 md:w-5 md:h-5" />
+  1039→            Top Students
+  1040→          </div>
+  1041→          <div className="flex flex-wrap items-center justify-center gap-2 md:gap-3 max-w-2xl">
+  1042→            {topStudents.map((student, i) => (
+  1043→              <div
+  1044→                key={student.id}
+  1045→                className="flex items-center gap-2 px-4 py-2.5 rounded-xl ad-glass animate-fade-in"
+  1046→                style={{
+  1047→                  borderColor: `${student.color}40`,
+  1048→                  borderWidth: '1px',
+  1049→                  borderStyle: 'solid',
+  1050→                  animationDelay: `${0.3 + i * 0.15}s`,
+  1051→                }}
+  1052→              >
+  1053→                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: student.color, boxShadow: `0 0 8px ${student.color}` }} />
+  1054→                <span className="font-semibold text-base md:text-lg" style={{ color: 'var(--ad-contestant-name)' }}>
+  1055→                  {student.name}
+  1056→                </span>
+  1057→              </div>
+  1058→            ))}
+  1059→          </div>
+  1060→        </div>
+  1061→      )}
+  1062→    </div>
+  1063→  )
+  1064→}
+  1065→

@@ -1,0 +1,2002 @@
+     1→'use client'
+     2→
+     3→import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
+     4→import {
+     5→  Settings, Layers, FileQuestion, Users, Trophy, Database, Download, Upload,
+     6→  Plus, Pencil, Trash2, Check, X, Crown, Play, Pause, Square, RotateCcw,
+     7→  BarChart3, Save, AlertTriangle, Search, Filter, Minus, Sparkles,
+     8→  CheckCircle2, Info, AlertCircle, ChevronRight, EyeOff, Eye, Tv,
+     9→  FileText, FileSpreadsheet, List, Clock, HardDriveDownload, HardDriveUpload,
+    10→  ShieldCheck, Palette, ChevronDown, Image as ImageIcon,
+    11→  Bell, Radio, ArrowUpDown, ArrowUp, ArrowDown,
+    12→  Mic, Type, Lightbulb,
+    13→} from 'lucide-react'
+    14→import {
+    15→  ExitButton, PremiumButton, GlassCard, StatCard, Badge, BackgroundMesh, ConnectionBadge,
+    16→} from './shared'
+    17→import { PinGate } from './PinGate'
+    18→import { useQuizState } from '@/lib/use-quiz-state'
+    19→import { makeEmit } from '@/lib/emit-compat'
+    20→import { sound } from '@/lib/sound'
+    21→import { CONTESTANT_COLORS, OPTION_LETTERS, POINT_PRESETS, DEFAULT_SETTINGS, groupBySchool } from '@/lib/types'
+    22→import type { Category, Participant, Question, BuzzLogEntry, QuestionType } from '@/lib/types'
+    23→import {
+    24→  useAutoSave, exportBackupJSON, exportResultsPDF, exportBuzzLogCSV,
+    25→  exportQuestionsCSV, parseBackupJSON, parseParticipantsCSV, readFileAsText,
+    26→  useSettings, readFileAsDataUrl,
+    27→} from '@/lib/settings'
+    28→
+    29→type Tab = 'overview' | 'categories' | 'questions' | 'participants' | 'competition' | 'settings' | 'data'
+    30→
+    31→export function AdminDashboard({ onExit }: { onExit: () => void }) {
+    32→  const { state, connected, reconnecting, lastConnected, emit: rawEmit } = useQuizState()
+    33→  const emit = makeEmit(rawEmit)
+    34→  const [tab, setTab] = useState<Tab>('overview')
+    35→  const [toast, setToast] = useState<{ msg: string; type: 'info' | 'success' | 'error' } | null>(null)
+    36→
+    37→  // Session PIN gate — if a PIN is set in settings, require it before access
+    38→  const sessionPin = state.settings?.sessionPin || ''
+    39→
+    40→  const notify = useCallback((msg: string, type: 'info' | 'success' | 'error' = 'info') => {
+    41→    setToast({ msg, type })
+    42→    setTimeout(() => setToast(null), 2500)
+    43→  }, [])
+    44→
+    45→  const navItems: { id: Tab; icon: any; label: string }[] = [
+    46→    { id: 'overview', icon: BarChart3, label: 'Dashboard' },
+    47→    { id: 'categories', icon: Layers, label: 'Categories' },
+    48→    { id: 'questions', icon: FileQuestion, label: 'Questions' },
+    49→    { id: 'participants', icon: Users, label: 'Participants' },
+    50→    { id: 'competition', icon: Trophy, label: 'Competition' },
+    51→    { id: 'settings', icon: Settings, label: 'App Settings' },
+    52→    { id: 'data', icon: Database, label: 'Import / Export' },
+    53→  ]
+    54→
+    55→  return (
+    56→    <PinGate pin={sessionPin} label="Game Master Access" onExit={onExit}>
+    57→    <div className="min-h-screen flex flex-col relative">
+    58→      <BackgroundMesh />
+    59→
+    60→      {/* ---------- Floating premium header ---------- */}
+    61→      <header className="qb-glass-strong border-b qb-border-default px-5 py-3 flex items-center gap-4 flex-shrink-0 relative z-20">
+    62→        <ExitButton onExit={onExit} />
+    63→
+    64→        <div className="flex items-center gap-3">
+    65→          <div className="w-9 h-9 rounded-xl qb-grad-purple flex items-center justify-center shadow-lg shadow-purple-500/30">
+    66→            <Settings className="w-5 h-5 text-white" />
+    67→          </div>
+    68→          <div className="leading-tight">
+    69→            <div className="font-display font-bold text-sm text-white flex items-center gap-1.5">
+    70→              <span>Game Master</span>
+    71→              <ChevronRight className="w-3 h-3 text-slate-500" />
+    72→              <span className="qb-text-gradient">Admin</span>
+    73→            </div>
+    74→            <div className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">Control Center</div>
+    75→          </div>
+    76→        </div>
+    77→
+    78→        <div className="flex-1" />
+    79→
+    80→        <ConnectionBadge connected={connected} reconnecting={reconnecting} lastConnected={lastConnected} />
+    81→      </header>
+    82→
+    83→      {/* ---------- Body: sidebar + main ---------- */}
+    84→      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[240px_1fr] overflow-hidden relative z-10">
+    85→        {/* Sidebar */}
+    86→        <nav className="qb-glass border-r qb-border-default p-3 space-y-1 overflow-y-auto">
+    87→          <div className="px-3 pt-2 pb-1.5 text-[10px] uppercase tracking-widest text-slate-500 font-semibold">
+    88→            Navigation
+    89→          </div>
+    90→          {navItems.map(item => (
+    91→            <NavBtn
+    92→              key={item.id}
+    93→              icon={item.icon}
+    94→              label={item.label}
+    95→              active={tab === item.id}
+    96→              onClick={() => setTab(item.id)}
+    97→            />
+    98→          ))}
+    99→
+   100→          <div className="pt-4 mt-4 border-t qb-border-default">
+   101→            <div className="px-3 pb-2 text-[10px] uppercase tracking-widest text-slate-500 font-semibold">
+   102→              Quick Actions
+   103→            </div>
+   104→            <div className="space-y-1.5">
+   105→              <button
+   106→                onClick={() => { sound.click(); emit.setStatus('RUNNING'); notify('Competition started', 'success') }}
+   107→                className="qb-ripple w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 hover:bg-emerald-500/10 text-emerald-300"
+   108→              >
+   109→                <span className="w-6 h-6 rounded-md qb-grad-emerald flex items-center justify-center flex-shrink-0">
+   110→                  <Play className="w-3 h-3 text-white" />
+   111→                </span>
+   112→                Start Competition
+   113→              </button>
+   114→              <button
+   115→                onClick={() => { sound.click(); emit.setStatus('PAUSED'); notify('Competition paused', 'info') }}
+   116→                className="qb-ripple w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 hover:bg-amber-500/10 text-amber-300"
+   117→              >
+   118→                <span className="w-6 h-6 rounded-md qb-grad-amber flex items-center justify-center flex-shrink-0">
+   119→                  <Pause className="w-3 h-3 text-white" />
+   120→                </span>
+   121→                Pause
+   122→              </button>
+   123→              <button
+   124→                onClick={() => { if (confirm('Reset all scores, marks, and rounds?')) { emit.resetCompetition(); notify('Competition reset', 'info') } }}
+   125→                className="qb-ripple w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 hover:bg-red-500/10 text-red-300"
+   126→              >
+   127→                <span className="w-6 h-6 rounded-md qb-grad-red flex items-center justify-center flex-shrink-0">
+   128→                  <RotateCcw className="w-3 h-3 text-white" />
+   129→                </span>
+   130→                Reset Competition
+   131→              </button>
+   132→            </div>
+   133→          </div>
+   134→        </nav>
+   135→
+   136→        {/* Main content */}
+   137→        <main className="overflow-y-auto p-6 lg:p-8">
+   138→          {tab === 'overview' && <OverviewTab state={state} notify={notify} />}
+   139→          {tab === 'categories' && <CategoriesTab notify={notify} />}
+   140→          {tab === 'questions' && <QuestionsTab notify={notify} />}
+   141→          {tab === 'participants' && <ParticipantsTab notify={notify} />}
+   142→          {tab === 'competition' && <CompetitionTab notify={notify} />}
+   143→          {tab === 'settings' && <SettingsTab notify={notify} />}
+   144→          {tab === 'data' && <DataTab notify={notify} />}
+   145→        </main>
+   146→      </div>
+   147→
+   148→      {/* ---------- Premium toast ---------- */}
+   149→      {toast && <PremiumToast msg={toast.msg} type={toast.type} />}
+   150→    </div>
+   151→    </PinGate>
+   152→  )
+   153→}
+   154→
+   155→/* ============================================================
+   156→   PREMIUM TOAST
+   157→   ============================================================ */
+   158→function PremiumToast({ msg, type }: { msg: string; type: 'info' | 'success' | 'error' }) {
+   159→  const palette = {
+   160→    success: { color: 'var(--qb-green)', border: 'rgba(16, 185, 129, 0.4)', bg: 'rgba(16, 185, 129, 0.12)', icon: CheckCircle2 },
+   161→    error: { color: 'var(--qb-red)', border: 'rgba(239, 68, 68, 0.4)', bg: 'rgba(239, 68, 68, 0.12)', icon: AlertCircle },
+   162→    info: { color: 'var(--qb-cyan)', border: 'rgba(34, 211, 238, 0.4)', bg: 'rgba(34, 211, 238, 0.12)', icon: Info },
+   163→  }
+   164→  const p = palette[type]
+   165→  const Icon = p.icon
+   166→  return (
+   167→    <div
+   168→      className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl qb-glass-strong animate-slide-in-right flex items-center gap-3 max-w-sm"
+   169→      style={{ borderColor: p.border, boxShadow: '0 12px 32px rgba(0,0,0,0.4)' }}
+   170→    >
+   171→      <div
+   172→        className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
+   173→        style={{ background: p.bg, border: `1px solid ${p.border}` }}
+   174→      >
+   175→        <Icon className="w-4 h-4" style={{ color: p.color }} />
+   176→      </div>
+   177→      <span className="text-sm font-medium text-white">{msg}</span>
+   178→    </div>
+   179→  )
+   180→}
+   181→
+   182→/* ============================================================
+   183→   NAV BUTTON — premium with left accent bar
+   184→   ============================================================ */
+   185→function NavBtn({ icon: Icon, label, active, onClick }: { icon: any; label: string; active: boolean; onClick: () => void }) {
+   186→  return (
+   187→    <button
+   188→      onClick={() => { sound.click(); onClick() }}
+   189→      className={`qb-ripple relative w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 group ${
+   190→        active ? 'text-blue-300' : 'text-slate-400 hover:text-white hover:bg-white/5'
+   191→      }`}
+   192→      style={active ? { background: 'rgba(59, 130, 246, 0.10)' } : undefined}
+   193→    >
+   194→      {/* Left accent bar */}
+   195→      {active && (
+   196→        <span
+   197→          className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full"
+   198→          style={{ background: 'var(--qb-blue)', boxShadow: '0 0 12px rgba(59, 130, 246, 0.6)' }}
+   199→        />
+   200→      )}
+   201→      <Icon className={`w-4 h-4 transition-colors ${active ? 'text-blue-300' : 'text-slate-500 group-hover:text-slate-300'}`} />
+   202→      {label}
+   203→    </button>
+   204→  )
+   205→}
+   206→
+   207→/* ============================================================
+   208→   SECTION HEADER — reusable
+   209→   ============================================================ */
+   210→function SectionHeader({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) {
+   211→  return (
+   212→    <div className="flex items-center justify-between flex-wrap gap-3 mb-6 animate-fade-in">
+   213→      <div>
+   214→        <h2 className="font-display text-2xl font-bold qb-text-gradient mb-1">{title}</h2>
+   215→        <p className="text-sm text-slate-400">{subtitle}</p>
+   216→      </div>
+   217→      {action}
+   218→    </div>
+   219→  )
+   220→}
+   221→
+   222→/* ============================================================
+   223→   OVERVIEW TAB
+   224→   ============================================================ */
+   225→function OverviewTab({ state, notify }: { state: any; notify: (m: string, t?: any) => void }) {
+   226→  const { emit: rawEmit } = useQuizState()
+   227→  const emit = makeEmit(rawEmit)
+   228→  const totalAsked = state.questions.filter((q: any) => q.used).length
+   229→  const totalRemaining = state.questions.filter((q: any) => !q.used).length
+   230→  const buzzLog: BuzzLogEntry[] = state.buzzLog || []
+   231→  const sortedBuzzLog = useMemo(
+   232→    () => [...buzzLog].sort((a, b) => b.timestamp - a.timestamp),
+   233→    [buzzLog]
+   234→  )
+   235→  const logRef = useRef<HTMLDivElement>(null)
+   236→
+   237→  // Auto-scroll buzz log to top (newest first) when entries change.
+   238→  // Uses ref (not setState), so the lint rule about setState-in-effect doesn't apply.
+   239→  useEffect(() => {
+   240→    if (logRef.current) logRef.current.scrollTop = 0
+   241→  }, [buzzLog.length])
+   242→
+   243→  const stats = [
+   244→    { label: 'Categories', value: state.categories.length, icon: Layers, accent: 'blue' as const, delay: 0 },
+   245→    { label: 'Questions', value: state.questions.length, icon: FileQuestion, accent: 'cyan' as const, delay: 80 },
+   246→    { label: 'Asked', value: totalAsked, icon: Check, accent: 'emerald' as const, delay: 160 },
+   247→    { label: 'Participants', value: state.participants.length, icon: Users, accent: 'purple' as const, delay: 240 },
+   248→    { label: 'Answered', value: totalAsked, icon: CheckCircle2, accent: 'emerald' as const, delay: 320 },
+   249→    { label: 'Remaining', value: totalRemaining, icon: Clock, accent: 'amber' as const, delay: 400 },
+   250→  ]
+   251→
+   252→  const medalColors = ['#F59E0B', '#CBD5E1', '#D97706']
+   253→
+   254→  const statusVariant =
+   255→    state.status === 'RUNNING' ? 'emerald' as const
+   256→    : state.status === 'PAUSED' ? 'amber' as const
+   257→    : 'slate' as const
+   258→  const statusPulse = state.status === 'RUNNING'
+   259→
+   260→  const formatTime = (ts: number) => {
+   261→    const d = new Date(ts)
+   262→    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+   263→  }
+   264→  const currentQuestion = state.currentQuestion
+   265→  const currentQuestionNumber = totalAsked
+   266→
+   267→  return (
+   268→    <div className="space-y-6 max-w-7xl">
+   269→      <div className="animate-fade-in">
+   270→        <h2 className="font-display text-3xl font-bold qb-text-gradient mb-1">Dashboard</h2>
+   271→        <p className="text-sm text-slate-400">Live overview of the entire competition.</p>
+   272→      </div>
+   273→
+   274→      {/* Stat cards — 3 columns on desktop, 2 rows of 3 */}
+   275→      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+   276→        {stats.map(s => (
+   277→          <StatCard
+   278→            key={s.label}
+   279→            label={s.label}
+   280→            value={s.value}
+   281→            icon={s.icon}
+   282→            accent={s.accent}
+   283→            delay={s.delay}
+   284→          />
+   285→        ))}
+   286→      </div>
+   287→
+   288→      {/* Live leaderboard + competition status */}
+   289→      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+   290→        {/* Leaderboard — grouped by school */}
+   291→        <GlassCard className="p-5 animate-fade-in" style={{ animationDelay: '120ms' }}>
+   292→          <div className="flex items-center justify-between mb-4">
+   293→            <div className="flex items-center gap-2.5">
+   294→              <div className="w-8 h-8 rounded-lg qb-grad-amber flex items-center justify-center shadow-lg shadow-amber-500/25">
+   295→                <Trophy className="w-4 h-4 text-white" />
+   296→              </div>
+   297→              <div>
+   298→                <h3 className="font-display font-bold text-sm text-white">School Leaderboard</h3>
+   299→                <div className="text-[10px] uppercase tracking-widest text-slate-500">Real-time standings</div>
+   300→              </div>
+   301→            </div>
+   302→            <Badge variant="amber" size="xs" dot pulse>Live</Badge>
+   303→          </div>
+   304→          <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+   305→            {groupBySchool(state.participants).map((s, i) => (
+   306→              <div
+   307→                key={s.schoolName}
+   308→                className="flex items-center gap-3 p-2.5 rounded-lg transition-all duration-200 animate-fade-in"
+   309→                style={{
+   310→                  background: i === 0 ? 'rgba(245, 158, 11, 0.08)' : 'transparent',
+   311→                  border: i === 0 ? '1px solid rgba(245, 158, 11, 0.2)' : '1px solid transparent',
+   312→                  animationDelay: `${i * 40}ms`,
+   313→                }}
+   314→              >
+   315→                <span
+   316→                  className="font-display font-black text-sm w-7 text-center"
+   317→                  style={{ color: i < 3 ? medalColors[i] : 'var(--qb-muted-dim)' }}
+   318→                >
+   319→                  {i + 1}
+   320→                </span>
+   321→                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: s.color, boxShadow: `0 0 10px ${s.color}80` }} />
+   322→                <div className="flex-1 min-w-0">
+   323→                  <span className="text-sm font-semibold text-white truncate block">{s.schoolName}</span>
+   324→                  <span className="text-[10px] text-slate-500 truncate block">{s.students.length} students</span>
+   325→                </div>
+   326→                <span className="font-display font-bold text-sm" style={{ color: s.color }}>{s.score}</span>
+   327→              </div>
+   328→            ))}
+   329→            {state.participants.length === 0 && (
+   330→              <div className="text-xs text-slate-500 text-center py-10">No participants yet.</div>
+   331→            )}
+   332→          </div>
+   333→        </GlassCard>
+   334→
+   335→        {/* Competition status */}
+   336→        <GlassCard className="p-5 animate-fade-in" style={{ animationDelay: '200ms' }}>
+   337→          <div className="flex items-center justify-between mb-4">
+   338→            <div className="flex items-center gap-2.5">
+   339→              <div className="w-8 h-8 rounded-lg qb-grad-purple flex items-center justify-center shadow-lg shadow-purple-500/25">
+   340→                <Crown className="w-4 h-4 text-white" />
+   341→              </div>
+   342→              <div>
+   343→                <h3 className="font-display font-bold text-sm text-white">Competition Status</h3>
+   344→                <div className="text-[10px] uppercase tracking-widest text-slate-500">Current state</div>
+   345→              </div>
+   346→            </div>
+   347→            <Badge variant={statusVariant} size="xs" dot pulse={statusPulse}>{state.status}</Badge>
+   348→          </div>
+   349→          <div className="space-y-3">
+   350→            <StatusRow label="Round" value={`Round ${state.round}`} color="var(--qb-cyan)" />
+   351→            <StatusRow label="Display Mode" value={state.displayMode.toUpperCase()} color="var(--qb-purple)" />
+   352→            <StatusRow
+   353→              label="Timer"
+   354→              value={state.timerRunning ? `${state.timerRemaining}s running` : 'Idle'}
+   355→              color="var(--qb-amber)"
+   356→            />
+   357→            {/* Current Question row */}
+   358→            <div className="pt-3 mt-1 border-t qb-border-default">
+   359→              <div className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold mb-2">Current Question</div>
+   360→              {currentQuestion ? (
+   361→                <div
+   362→                  className="flex items-start gap-2.5 p-3 rounded-xl"
+   363→                  style={{ background: 'rgba(34, 211, 238, 0.06)', border: '1px solid rgba(34, 211, 238, 0.2)' }}
+   364→                >
+   365→                  <Badge variant="cyan" size="xs">Q{currentQuestionNumber}</Badge>
+   366→                  <span className="text-sm text-white leading-snug line-clamp-2 flex-1">
+   367→                    {currentQuestion.text}
+   368→                  </span>
+   369→                </div>
+   370→              ) : (
+   371→                <div className="text-xs text-slate-500 italic px-3 py-2">No active question</div>
+   372→              )}
+   373→            </div>
+   374→            {(() => {
+   375→              const schools = groupBySchool(state.participants)
+   376→              const topSchool = schools[0]
+   377→              if (!topSchool || topSchool.score === 0) return null
+   378→              return (
+   379→                <div className="pt-3 mt-1 border-t qb-border-default">
+   380→                  <div className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold mb-2">Current Leader</div>
+   381→                  <div
+   382→                    className="flex items-center gap-2.5 p-3 rounded-xl"
+   383→                    style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)' }}
+   384→                  >
+   385→                    <Crown className="w-4 h-4 text-amber-400" />
+   386→                    <div className="flex-1 min-w-0">
+   387→                      <span className="font-bold text-sm block truncate" style={{ color: topSchool.color }}>{topSchool.schoolName}</span>
+   388→                      <span className="text-[10px] text-slate-500">{topSchool.students.length} students</span>
+   389→                    </div>
+   390→                    <span className="font-display font-bold text-amber-300">{topSchool.score} pts</span>
+   391→                  </div>
+   392→                </div>
+   393→              )
+   394→            })()}
+   395→          </div>
+   396→        </GlassCard>
+   397→      </div>
+   398→
+   399→      {/* Scoring Activity Log */}
+   400→      <GlassCard className="p-5 animate-fade-in" style={{ animationDelay: '280ms' }}>
+   401→        <div className="flex items-center justify-between mb-4">
+   402→          <div className="flex items-center gap-2.5">
+   403→            <div className="w-8 h-8 rounded-lg qb-grad-blue flex items-center justify-center shadow-lg shadow-blue-500/25 relative">
+   404→              <Radio className="w-4 h-4 text-white" />
+   405→              {sortedBuzzLog.length > 0 && state.status === 'RUNNING' && (
+   406→                <span
+   407→                  className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"
+   408→                  style={{ boxShadow: '0 0 8px #34D399' }}
+   409→                />
+   410→              )}
+   411→            </div>
+   412→            <div>
+   413→              <h3 className="font-display font-bold text-sm text-white">Scoring Activity Log</h3>
+   414→              <div className="text-[10px] uppercase tracking-widest text-slate-500">Real-time scoring actions</div>
+   415→            </div>
+   416→          </div>
+   417→          <div className="flex items-center gap-2">
+   418→            <Badge variant="blue" size="xs">{sortedBuzzLog.length} event{sortedBuzzLog.length !== 1 ? 's' : ''}</Badge>
+   419→            {sortedBuzzLog.length > 0 && (
+   420→              <button
+   421→                onClick={() => {
+   422→                  if (confirm('Clear all activity log entries?')) {
+   423→                    sound.click()
+   424→                    emit.clearBuzzLog()
+   425→                    notify('Activity log cleared', 'info')
+   426→                  }
+   427→                }}
+   428→                className="qb-ripple px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-red-300 hover:bg-red-500/10 transition-all"
+   429→              >
+   430→                Clear Log
+   431→              </button>
+   432→            )}
+   433→          </div>
+   434→        </div>
+   435→
+   436→        <div ref={logRef} className="space-y-1 max-h-80 overflow-y-auto pr-1">
+   437→          {sortedBuzzLog.length === 0 ? (
+   438→            <div className="flex flex-col items-center justify-center py-12 text-slate-500">
+   439→              <Bell className="w-8 h-8 mb-2 opacity-40" />
+   440→              <div className="text-xs">No scoring actions yet.</div>
+   441→            </div>
+   442→          ) : (
+   443→            sortedBuzzLog.map((e, i) => (
+   444→              <div
+   445→                key={e.id}
+   446→                className="flex items-center gap-2.5 p-2.5 rounded-lg hover:bg-white/5 transition-all animate-fade-in"
+   447→                style={{ animationDelay: `${Math.min(i * 25, 400)}ms` }}
+   448→              >
+   449→                <span className="text-[10px] font-mono text-slate-500 w-16 flex-shrink-0">{formatTime(e.timestamp)}</span>
+   450→                <div className="flex items-center gap-1.5 w-28 flex-shrink-0 min-w-0">
+   451→                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: e.participantColor, boxShadow: `0 0 8px ${e.participantColor}80` }} />
+   452→                  <span className="text-xs font-semibold text-white truncate">{e.participantName}</span>
+   453→                </div>
+   454→                <Badge variant="slate" size="xs">R{e.round}</Badge>
+   455→                <span className="text-xs text-slate-400 flex-1 truncate min-w-0">
+   456→                  {e.questionText.slice(0, 60)}{e.questionText.length > 60 ? '…' : ''}
+   457→                </span>
+   458→                {e.correct === true ? (
+   459→                  <Badge variant="emerald" size="xs">+{e.points}</Badge>
+   460→                ) : e.correct === false ? (
+   461→                  <Badge variant="red" size="xs">{e.points}</Badge>
+   462→                ) : (
+   463→                  <Badge variant="slate" size="xs">0</Badge>
+   464→                )}
+   465→                <span
+   466→                  className="text-sm font-bold w-10 text-right flex-shrink-0"
+   467→                  style={{ color: e.points > 0 ? '#34D399' : e.points < 0 ? '#F87171' : '#94A3B8' }}
+   468→                >
+   469→                  {e.points > 0 ? `+${e.points}` : e.points < 0 ? `${e.points}` : '0'}
+   470→                </span>
+   471→              </div>
+   472→            ))
+   473→          )}
+   474→        </div>
+   475→      </GlassCard>
+   476→    </div>
+   477→  )
+   478→}
+   479→
+   480→function StatusRow({ label, value, color }: { label: string; value: string; color: string }) {
+   481→  return (
+   482→    <div className="flex items-center justify-between text-sm py-1.5">
+   483→      <span className="text-slate-400">{label}</span>
+   484→      <span className="font-display font-bold" style={{ color }}>{value}</span>
+   485→    </div>
+   486→  )
+   487→}
+   488→
+   489→/* ============================================================
+   490→   CATEGORIES TAB
+   491→   ============================================================ */
+   492→function CategoriesTab({ notify }: { notify: (m: string, t?: any) => void }) {
+   493→  const { state } = useQuizState()
+   494→  const [editing, setEditing] = useState<Category | null>(null)
+   495→  const [creating, setCreating] = useState(false)
+   496→
+   497→  const save = async (data: { name: string; color: string; description?: string }, id?: string) => {
+   498→    try {
+   499→      const url = id ? `/api/categories/${id}` : '/api/categories'
+   500→      const method = id ? 'PUT' : 'POST'
+   501→      const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+   502→      if (!r.ok) throw new Error()
+   503→      notify(id ? 'Category updated' : 'Category created', 'success')
+   504→      setEditing(null); setCreating(false)
+   505→      // Refresh page-level state by reloading (simple, reliable)
+   506→      window.location.reload()
+   507→    } catch { notify('Failed to save category', 'error') }
+   508→  }
+   509→
+   510→  const del = async (id: string) => {
+   511→    if (!confirm('Delete this category and all its questions?')) return
+   512→    try {
+   513→      await fetch(`/api/categories/${id}`, { method: 'DELETE' })
+   514→      notify('Category deleted', 'info')
+   515→      window.location.reload()
+   516→    } catch { notify('Failed to delete', 'error') }
+   517→  }
+   518→
+   519→  return (
+   520→    <div className="space-y-6 max-w-7xl">
+   521→      <SectionHeader
+   522→        title="Categories"
+   523→        subtitle="Organise questions into thematic categories."
+   524→        action={<PremiumButton variant="primary" icon={Plus} onClick={() => setCreating(true)}>New Category</PremiumButton>}
+   525→      />
+   526→
+   527→      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+   528→        {state.categories.map((c, i) => {
+   529→          const count = state.questions.filter(q => q.categoryId === c.id).length
+   530→          return (
+   531→            <GlassCard
+   532→              key={c.id}
+   533→              hover
+   534→              className="p-5 animate-fade-in"
+   535→              style={{ animationDelay: `${i * 40}ms` }}
+   536→            >
+   537→              <div className="flex items-start justify-between mb-3">
+   538→                <div
+   539→                  className="w-11 h-11 rounded-xl flex items-center justify-center"
+   540→                  style={{
+   541→                    background: `${c.color}15`,
+   542→                    border: `1px solid ${c.color}40`,
+   543→                    boxShadow: `0 0 20px ${c.color}20`,
+   544→                  }}
+   545→                >
+   546→                  <Layers className="w-5 h-5" style={{ color: c.color }} />
+   547→                </div>
+   548→                <div className="flex gap-1">
+   549→                  <button
+   550→                    onClick={() => { sound.click(); setEditing(c) }}
+   551→                    className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-blue-300 hover:bg-blue-500/10 transition-all"
+   552→                  >
+   553→                    <Pencil className="w-3.5 h-3.5" />
+   554→                  </button>
+   555→                  <button
+   556→                    onClick={() => del(c.id)}
+   557→                    className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-red-300 hover:bg-red-500/10 transition-all"
+   558→                  >
+   559→                    <Trash2 className="w-3.5 h-3.5" />
+   560→                  </button>
+   561→                </div>
+   562→              </div>
+   563→              <h3 className="font-display font-bold text-base mb-1.5" style={{ color: c.color }}>{c.name}</h3>
+   564→              <div className="flex items-center gap-2">
+   565→                <Badge variant="slate" size="xs">{count} question{count !== 1 ? 's' : ''}</Badge>
+   566→              </div>
+   567→              {c.description && (
+   568→                <p className="text-xs text-slate-400 mt-3 line-clamp-2 leading-relaxed">{c.description}</p>
+   569→              )}
+   570→            </GlassCard>
+   571→          )
+   572→        })}
+   573→        {state.categories.length === 0 && (
+   574→          <GlassCard className="col-span-full text-center py-16 animate-fade-in">
+   575→            <Layers className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+   576→            <div className="text-slate-400 text-sm">No categories yet. Create one to get started.</div>
+   577→          </GlassCard>
+   578→        )}
+   579→      </div>
+   580→
+   581→      {(editing || creating) && (
+   582→        <CategoryModal
+   583→          initial={editing}
+   584→          onClose={() => { setEditing(null); setCreating(false) }}
+   585→          onSave={save}
+   586→        />
+   587→      )}
+   588→    </div>
+   589→  )
+   590→}
+   591→
+   592→function CategoryModal({ initial, onClose, onSave }: {
+   593→  initial: Category | null
+   594→  onClose: () => void
+   595→  onSave: (data: { name: string; color: string; description?: string }, id?: string) => void
+   596→}) {
+   597→  const [name, setName] = useState(initial?.name || '')
+   598→  const [color, setColor] = useState(initial?.color || '#FFD700')
+   599→  const [description, setDescription] = useState(initial?.description || '')
+   600→
+   601→  return (
+   602→    <ModalShell
+   603→      title={initial ? 'Edit Category' : 'New Category'}
+   604→      icon={Layers}
+   605→      onClose={onClose}
+   606→      onSave={() => onSave({ name, color, description }, initial?.id)}
+   607→      saveLabel={initial ? 'Save Changes' : 'Create Category'}
+   608→    >
+   609→      <FieldLabel>Name</FieldLabel>
+   610→      <PremiumInput value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="e.g. Science, History, Sports…" />
+   611→
+   612→      <FieldLabel>Color</FieldLabel>
+   613→      <div className="flex gap-2 flex-wrap">
+   614→        {CONTESTANT_COLORS.concat(['#FFD700', '#00E5FF', '#00FF88', '#FF6B35', '#BD93F9']).map(c => (
+   615→          <button
+   616→            key={c}
+   617→            onClick={() => setColor(c)}
+   618→            type="button"
+   619→            className="w-8 h-8 rounded-lg transition-transform hover:scale-110"
+   620→            style={{
+   621→              background: c,
+   622→              border: color === c ? '2px solid #fff' : '2px solid transparent',
+   623→              boxShadow: color === c ? `0 0 16px ${c}80` : 'none',
+   624→            }}
+   625→          />
+   626→        ))}
+   627→      </div>
+   628→
+   629→      <FieldLabel>Description (optional)</FieldLabel>
+   630→      <PremiumTextarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Brief description of this category…" />
+   631→    </ModalShell>
+   632→  )
+   633→}
+   634→
+   635→/* ============================================================
+   636→   QUESTIONS TAB
+   637→   ============================================================ */
+   638→function QuestionsTab({ notify }: { notify: (m: string, t?: any) => void }) {
+   639→  const { state } = useQuizState()
+   640→  const [filter, setFilter] = useState('')
+   641→  const [catFilter, setCatFilter] = useState('')
+   642→  const [diffFilter, setDiffFilter] = useState('')
+   643→  const [typeFilter, setTypeFilter] = useState('')
+   644→  const [editing, setEditing] = useState<Question | null>(null)
+   645→  const [creating, setCreating] = useState(false)
+   646→
+   647→  const filtered = state.questions.filter(q => {
+   648→    if (catFilter && q.categoryId !== catFilter) return false
+   649→    if (diffFilter && q.difficulty !== diffFilter) return false
+   650→    if (typeFilter && q.questionType !== typeFilter) return false
+   651→    if (filter && !q.text.toLowerCase().includes(filter.toLowerCase())) return false
+   652→    return true
+   653→  })
+   654→
+   655→  const save = async (data: any, id?: string) => {
+   656→    try {
+   657→      const url = id ? `/api/questions/${id}` : '/api/questions'
+   658→      const method = id ? 'PUT' : 'POST'
+   659→      const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+   660→      if (!r.ok) throw new Error()
+   661→      notify(id ? 'Question updated' : 'Question created', 'success')
+   662→      setEditing(null); setCreating(false)
+   663→      window.location.reload()
+   664→    } catch { notify('Failed to save question', 'error') }
+   665→  }
+   666→
+   667→  const del = async (id: string) => {
+   668→    if (!confirm('Delete this question?')) return
+   669→    try {
+   670→      await fetch(`/api/questions/${id}`, { method: 'DELETE' })
+   671→      notify('Question deleted', 'info')
+   672→      window.location.reload()
+   673→    } catch { notify('Failed to delete', 'error') }
+   674→  }
+   675→
+   676→  return (
+   677→    <div className="space-y-6 max-w-7xl">
+   678→      <SectionHeader
+   679→        title="Questions"
+   680→        subtitle="Create, edit and assign questions to categories."
+   681→        action={<PremiumButton variant="primary" icon={Plus} onClick={() => setCreating(true)}>New Question</PremiumButton>}
+   682→      />
+   683→
+   684→      {/* Filter row */}
+   685→      <GlassCard className="p-4 animate-fade-in">
+   686→        <div className="flex gap-3 flex-wrap items-center">
+   687→          <div className="relative flex-1 min-w-[220px] group">
+   688→            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 transition-colors group-focus-within:text-blue-400" />
+   689→            <input
+   690→              value={filter}
+   691→              onChange={(e) => setFilter(e.target.value)}
+   692→              placeholder="Search questions..."
+   693→              className="w-full pl-10 pr-3 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white placeholder:text-slate-500 focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all"
+   694→            />
+   695→          </div>
+   696→          {/* Category filter */}
+   697→          <div className="relative">
+   698→            <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+   699→            <select
+   700→              value={catFilter}
+   701→              onChange={(e) => setCatFilter(e.target.value)}
+   702→              className="pl-10 pr-8 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all appearance-none cursor-pointer min-w-[160px]"
+   703→            >
+   704→              <option value="">All categories</option>
+   705→              {state.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+   706→            </select>
+   707→          </div>
+   708→          {/* Difficulty filter */}
+   709→          <div className="relative">
+   710→            <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+   711→            <select
+   712→              value={diffFilter}
+   713→              onChange={(e) => setDiffFilter(e.target.value)}
+   714→              className="pl-10 pr-8 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all appearance-none cursor-pointer min-w-[150px]"
+   715→            >
+   716→              <option value="">All difficulties</option>
+   717→              <option value="easy">Easy (25-50pts)</option>
+   718→              <option value="average">Average (75-100pts)</option>
+   719→              <option value="difficult">Difficult (150pts)</option>
+   720→            </select>
+   721→          </div>
+   722→          {/* Type filter */}
+   723→          <div className="relative">
+   724→            <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+   725→            <select
+   726→              value={typeFilter}
+   727→              onChange={(e) => setTypeFilter(e.target.value)}
+   728→              className="pl-10 pr-8 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all appearance-none cursor-pointer min-w-[130px]"
+   729→            >
+   730→              <option value="">All types</option>
+   731→              <option value="text">Text (MC)</option>
+   732→              <option value="image">Image ID</option>
+   733→              <option value="oral">Oral</option>
+   734→            </select>
+   735→          </div>
+   736→          <Badge variant="blue" size="sm">{filtered.length} shown</Badge>
+   737→        </div>
+   738→      </GlassCard>
+   739→
+   740→      {/* Question list */}
+   741→      <div className="space-y-2.5">
+   742→        {filtered.map((q, i) => (
+   743→          <GlassCard
+   744→            key={q.id}
+   745→            hover
+   746→            className="p-4 animate-fade-in"
+   747→            style={{ animationDelay: `${Math.min(i * 30, 400)}ms` }}
+   748→          >
+   749→            <div className="flex items-start gap-3">
+   750→              <div
+   751→                className="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider flex-shrink-0"
+   752→                style={{
+   753→                  background: `${q.categoryColor}15`,
+   754→                  color: q.categoryColor,
+   755→                  border: `1px solid ${q.categoryColor}40`,
+   756→                }}
+   757→              >
+   758→                {q.categoryName}
+   759→              </div>
+   760→
+   761→              <div className="flex-1 min-w-0">
+   762→                <div className="text-sm font-medium text-white mb-2 leading-snug">{q.text}</div>
+   763→                <div className="flex flex-wrap gap-2 items-center">
+   764→                  {q.difficulty && (
+   765→                    <Badge variant={q.difficulty === 'easy' ? 'emerald' : q.difficulty === 'average' ? 'amber' : 'red'} size="xs">
+   766→                      {q.difficulty}
+   767→                    </Badge>
+   768→                  )}
+   769→                  {q.questionType === 'image' && <Badge variant="cyan" size="xs">IMG</Badge>}
+   770→                  {q.questionType === 'oral' && <Badge variant="purple" size="xs">ORAL</Badge>}
+   771→                  <Badge variant="emerald" size="xs">
+   772→                    <span className="opacity-70">Correct:</span>
+   773→                    <span className="font-bold ml-1">{q.questionType === 'oral' ? '—' : OPTION_LETTERS[q.correctAnswer]}</span>
+   774→                  </Badge>
+   775→                  <Badge variant="amber" size="xs">{q.points} pts</Badge>
+   776→                  {q.used && (
+   777→                    <Badge variant="cyan" size="xs" dot>used</Badge>
+   778→                  )}
+   779→                </div>
+   780→              </div>
+   781→
+   782→              <div className="flex gap-1 flex-shrink-0">
+   783→                <button
+   784→                  onClick={() => { sound.click(); setEditing(q) }}
+   785→                  className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-blue-300 hover:bg-blue-500/10 transition-all"
+   786→                >
+   787→                  <Pencil className="w-3.5 h-3.5" />
+   788→                </button>
+   789→                <button
+   790→                  onClick={() => del(q.id)}
+   791→                  className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-red-300 hover:bg-red-500/10 transition-all"
+   792→                >
+   793→                  <Trash2 className="w-3.5 h-3.5" />
+   794→                </button>
+   795→              </div>
+   796→            </div>
+   797→          </GlassCard>
+   798→        ))}
+   799→        {filtered.length === 0 && (
+   800→          <GlassCard className="text-center py-16 animate-fade-in">
+   801→            <FileQuestion className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+   802→            <div className="text-slate-400 text-sm">No questions match.</div>
+   803→          </GlassCard>
+   804→        )}
+   805→      </div>
+   806→
+   807→      {(editing || creating) && (
+   808→        <QuestionModal
+   809→          initial={editing}
+   810→          categories={state.categories}
+   811→          onClose={() => { setEditing(null); setCreating(false) }}
+   812→          onSave={save}
+   813→        />
+   814→      )}
+   815→    </div>
+   816→  )
+   817→}
+   818→
+   819→function QuestionModal({ initial, categories, onClose, onSave }: {
+   820→  initial: Question | null
+   821→  categories: Category[]
+   822→  onClose: () => void
+   823→  onSave: (data: any, id?: string) => void
+   824→}) {
+   825→  const [categoryId, setCategoryId] = useState(initial?.categoryId || categories[0]?.id || '')
+   826→  const [text, setText] = useState(initial?.text || '')
+   827→  const [tagalog, setTagalog] = useState(initial?.tagalog || '')
+   828→  const [questionType, setQuestionType] = useState<QuestionType>(initial?.questionType || 'text')
+   829→  const [imageUrl, setImageUrl] = useState(initial?.imageUrl || '')
+   830→  const [answerText, setAnswerText] = useState(initial?.answerText || '')
+   831→  const [explanation, setExplanation] = useState(initial?.explanation || '')
+   832→  const [options, setOptions] = useState<string[]>(initial ? initial.options.map(o => o.text) : ['', '', '', ''])
+   833→  const [correctAnswer, setCorrectAnswer] = useState(initial?.correctAnswer ?? 0)
+   834→  const [points, setPoints] = useState(initial?.points ?? 25)
+   835→  const [difficulty, setDifficulty] = useState<'easy' | 'average' | 'difficult' | ''>(initial?.difficulty || '')
+   836→
+   837→  // Auto-set points when difficulty or question type changes.
+   838→  // Points matrix: easy=25/image=50, average=75/image=100, difficult=150, oral=200
+   839→  const handleTypeChange = (type: QuestionType) => {
+   840→    setQuestionType(type)
+   841→    if (type === 'oral') {
+   842→      setPoints(200)
+   843→      setDifficulty('')
+   844→    } else {
+   845→      // Re-derive points from the current difficulty
+   846→      if (difficulty === 'easy') setPoints(type === 'image' ? 50 : 25)
+   847→      else if (difficulty === 'average') setPoints(type === 'image' ? 100 : 75)
+   848→      else if (difficulty === 'difficult') setPoints(150)
+   849→      else setPoints(type === 'image' ? 50 : 25) // default to easy
+   850→    }
+   851→  }
+   852→
+   853→  const handleDifficultyChange = (d: 'easy' | 'average' | 'difficult') => {
+   854→    setDifficulty(d)
+   855→    // Auto-set points based on difficulty + question type
+   856→    if (questionType === 'oral') {
+   857→      setPoints(200)
+   858→    } else if (questionType === 'image') {
+   859→      setPoints(d === 'easy' ? 50 : d === 'average' ? 100 : 150)
+   860→    } else {
+   861→      setPoints(d === 'easy' ? 25 : d === 'average' ? 75 : 150)
+   862→    }
+   863→  }
+   864→
+   865→  const typeOptions: { type: QuestionType; label: string; icon: any; hint: string }[] = [
+   866→    { type: 'text', label: 'Text (MC)', icon: Type, hint: 'Standard multiple choice' },
+   867→    { type: 'image', label: 'Image ID', icon: ImageIcon, hint: 'Image identification with MC' },
+   868→    { type: 'oral', label: 'Oral', icon: Mic, hint: 'No MC — final round answer' },
+   869→  ]
+   870→
+   871→  const isOral = questionType === 'oral'
+   872→  const isImage = questionType === 'image'
+   873→
+   874→  return (
+   875→    <ModalShell
+   876→      title={initial ? 'Edit Question' : 'New Question'}
+   877→      icon={FileQuestion}
+   878→      onClose={onClose}
+   879→      onSave={() => onSave({
+   880→        categoryId, text, tagalog, questionType, imageUrl, answerText, explanation,
+   881→        options, correctAnswer, points, difficulty: difficulty || undefined,
+   882→      }, initial?.id)}
+   883→      saveLabel={initial ? 'Save Changes' : 'Create Question'}
+   884→      wide
+   885→    >
+   886→      <div className="grid grid-cols-2 gap-3">
+   887→        <div>
+   888→          <FieldLabel>Category</FieldLabel>
+   889→          <PremiumSelect value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+   890→            {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+   891→          </PremiumSelect>
+   892→        </div>
+   893→        <div>
+   894→          <FieldLabel>Difficulty</FieldLabel>
+   895→          <PremiumSelect
+   896→            value={difficulty}
+   897→            onChange={(e) => handleDifficultyChange(e.target.value as 'easy' | 'average' | 'difficult')}
+   898→            disabled={isOral}
+   899→          >
+   900→            <option value="">— Select —</option>
+   901→            <option value="easy">Easy (Round 1)</option>
+   902→            <option value="average">Average (Round 2)</option>
+   903→            <option value="difficult">Difficult (Round 3)</option>
+   904→          </PremiumSelect>
+   905→        </div>
+   906→      </div>
+   907→
+   908→      {/* Points (auto-set from difficulty + type, but still editable) */}
+   909→      <div>
+   910→        <FieldLabel>Points (auto-set from difficulty)</FieldLabel>
+   911→        <PremiumSelect value={points} onChange={(e) => setPoints(parseInt(e.target.value))}>
+   912→          {POINT_PRESETS.map(p => <option key={p} value={p}>{p} pts</option>)}
+   913→        </PremiumSelect>
+   914→      </div>
+   915→
+   916→      {/* Question type selector — segmented control */}
+   917→      <div>
+   918→        <FieldLabel>Question Type</FieldLabel>
+   919→        <div className="grid grid-cols-3 gap-2 animate-fade-in">
+   920→          {typeOptions.map(({ type, label, icon: Icon, hint }) => {
+   921→            const isActive = questionType === type
+   922→            return (
+   923→              <button
+   924→                key={type}
+   925→                type="button"
+   926→                onClick={() => { sound.click(); handleTypeChange(type) }}
+   927→                title={hint}
+   928→                className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 ${isActive
+   929→                  ? 'qb-grad-blue text-white shadow-lg shadow-blue-500/25'
+   930→                  : 'qb-bg-elevated text-qb-fg-soft border qb-border-default hover:border-blue-400/40 hover:text-white'
+   931→                }`}
+   932→                style={isActive ? { border: '1px solid transparent' } : undefined}
+   933→              >
+   934→                <Icon className="w-4 h-4" />
+   935→                {label}
+   936→              </button>
+   937→            )
+   938→          })}
+   939→        </div>
+   940→      </div>
+   941→
+   942→      <FieldLabel>Question</FieldLabel>
+   943→      <PremiumTextarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="Type the question text…" />
+   944→
+   945→      <FieldLabel>Tagalog (optional)</FieldLabel>
+   946→      <PremiumTextarea value={tagalog} onChange={(e) => setTagalog(e.target.value)} rows={2} placeholder="Optional Tagalog translation shown below the English question on the Audience Display" />
+   947→
+   948→      {/* Image URL — only for image identification questions */}
+   949→      {isImage && (
+   950→        <div className="animate-fade-in">
+   951→          <FieldLabel>Image URL</FieldLabel>
+   952→          <PremiumInput
+   953→            value={imageUrl}
+   954→            onChange={(e) => setImageUrl(e.target.value)}
+   955→            placeholder="https://example.com/image.jpg"
+   956→          />
+   957→          {imageUrl && (
+   958→            <div className="mt-2 rounded-lg overflow-hidden qb-bg-card border qb-border-default p-2 flex items-center justify-center">
+   959→              <img
+   960→                src={imageUrl}
+   961→                alt="Preview"
+   962→                className="max-h-32 object-contain"
+   963→                onError={(e) => {
+   964→                  (e.target as HTMLImageElement).style.display = 'none'
+   965→                }}
+   966→              />
+   967→            </div>
+   968→          )}
+   969→        </div>
+   970→      )}
+   971→
+   972→      {/* Oral question — answer text instead of MC options */}
+   973→      {isOral ? (
+   974→        <div className="animate-fade-in">
+   975→          <FieldLabel>Correct Answer (for moderator reference)</FieldLabel>
+   976→          <PremiumTextarea
+   977→            value={answerText}
+   978→            onChange={(e) => setAnswerText(e.target.value)}
+   979→            rows={3}
+   980→            placeholder="The correct answer text for oral questions..."
+   981→          />
+   982→          <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-1.5">
+   983→            <Info className="w-3 h-3" />
+   984→            Oral questions skip the multiple-choice grid — the moderator judges the spoken answer.
+   985→          </div>
+   986→        </div>
+   987→      ) : (
+   988→        <>
+   989→          <FieldLabel>Options · tap letter to mark correct</FieldLabel>
+   990→          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 animate-fade-in">
+   991→            {options.map((opt, i) => {
+   992→              const isCorrect = correctAnswer === i
+   993→              return (
+   994→                <div key={i} className="flex gap-2">
+   995→                  <button
+   996→                    onClick={() => setCorrectAnswer(i)}
+   997→                    type="button"
+   998→                    className="w-10 h-10 rounded-lg font-display font-bold text-sm flex-shrink-0 flex items-center justify-center transition-all"
+   999→                    style={{
+  1000→                      background: isCorrect ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.04)',
+  1001→                      border: `1px solid ${isCorrect ? 'rgba(16, 185, 129, 0.6)' : 'var(--qb-border)'}`,
+  1002→                      color: isCorrect ? 'var(--qb-green)' : 'var(--qb-muted)',
+  1003→                      boxShadow: isCorrect ? '0 0 14px rgba(16, 185, 129, 0.3)' : 'none',
+  1004→                    }}
+  1005→                  >
+  1006→                    {isCorrect ? <Check className="w-4 h-4" /> : OPTION_LETTERS[i]}
+  1007→                  </button>
+  1008→                  <input
+  1009→                    value={opt}
+  1010→                    onChange={(e) => setOptions(opts => opts.map((o, idx) => idx === i ? e.target.value : o))}
+  1011→                    placeholder={`Option ${OPTION_LETTERS[i]}`}
+  1012→                    className="flex-1 px-3 py-2 rounded-xl qb-bg-card border qb-border-default text-sm text-white placeholder:text-slate-500 focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all"
+  1013→                  />
+  1014→                </div>
+  1015→              )
+  1016→            })}
+  1017→          </div>
+  1018→          <div className="text-xs text-slate-500 flex items-center gap-1.5">
+  1019→            <Info className="w-3 h-3" />
+  1020→            The highlighted letter marks the correct answer.
+  1021→          </div>
+  1022→        </>
+  1023→      )}
+  1024→
+  1025→      {/* Explanation — shown for all question types */}
+  1026→      <div className="animate-fade-in">
+  1027→        <FieldLabel>
+  1028→          <span className="inline-flex items-center gap-1.5">
+  1029→            <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
+  1030→            Explanation (optional)
+  1031→          </span>
+  1032→        </FieldLabel>
+  1033→        <PremiumTextarea
+  1034→          value={explanation}
+  1035→          onChange={(e) => setExplanation(e.target.value)}
+  1036→          rows={2}
+  1037→          placeholder="Short explanation shown after the answer is revealed, to reinforce DRRM concepts."
+  1038→        />
+  1039→      </div>
+  1040→    </ModalShell>
+  1041→  )
+  1042→}
+  1043→
+  1044→/* ============================================================
+  1045→   PARTICIPANT EXTRAS — localStorage persistence for school + photo
+  1046→   The current Prisma schema doesn't (yet) have `school` / `photoDataUrl`
+  1047→   columns, so the API silently ignores those fields. We persist them
+  1048→   client-side keyed by participant name so they survive page reloads
+  1049→   within a browser session. Forward-compatible: once the schema gains
+  1050→   these columns, the API will accept the body fields directly.
+  1051→   ============================================================ */
+  1052→const PARTICIPANT_EXTRA_KEY = 'quizbee_participant_extra'
+  1053→
+  1054→function getParticipantExtra(name: string): { school?: string; photoDataUrl?: string } {
+  1055→  if (typeof window === 'undefined') return {}
+  1056→  try {
+  1057→    const raw = localStorage.getItem(PARTICIPANT_EXTRA_KEY)
+  1058→    if (!raw) return {}
+  1059→    const map = JSON.parse(raw)
+  1060→    return map[name] || {}
+  1061→  } catch { return {} }
+  1062→}
+  1063→
+  1064→function setParticipantExtra(name: string, extra: { school?: string; photoDataUrl?: string }) {
+  1065→  if (typeof window === 'undefined') return
+  1066→  try {
+  1067→    const raw = localStorage.getItem(PARTICIPANT_EXTRA_KEY) || '{}'
+  1068→    const map = JSON.parse(raw)
+  1069→    map[name] = { ...map[name], ...extra }
+  1070→    localStorage.setItem(PARTICIPANT_EXTRA_KEY, JSON.stringify(map))
+  1071→  } catch {}
+  1072→}
+  1073→
+  1074→type SortKey = 'name' | 'score' | 'order'
+  1075→type SortDir = 'asc' | 'desc'
+  1076→
+  1077→/* ============================================================
+  1078→   PARTICIPANTS TAB
+  1079→   ============================================================ */
+  1080→function ParticipantsTab({ notify }: { notify: (m: string, t?: any) => void }) {
+  1081→  const { state, emit: rawEmit } = useQuizState()
+  1082→  const emit = makeEmit(rawEmit)
+  1083→  const [editing, setEditing] = useState<Participant | null>(null)
+  1084→  const [creating, setCreating] = useState(false)
+  1085→  const [showImport, setShowImport] = useState(false)
+  1086→  const [filter, setFilter] = useState('')
+  1087→  const [sortKey, setSortKey] = useState<SortKey>('order')
+  1088→  const [sortDir, setSortDir] = useState<SortDir>('asc')
+  1089→
+  1090→  const medalColors = ['#F59E0B', '#CBD5E1', '#D97706']
+  1091→
+  1092→  const filteredSorted = useMemo(() => {
+  1093→    const q = filter.toLowerCase()
+  1094→    const list = state.participants.filter((p: Participant) => {
+  1095→      if (!filter) return true
+  1096→      const extra = getParticipantExtra(p.name)
+  1097→      const school = (extra.school || p.school || '').toLowerCase()
+  1098→      return (
+  1099→        p.name.toLowerCase().includes(q) ||
+  1100→        (p.team || '').toLowerCase().includes(q) ||
+  1101→        school.includes(q)
+  1102→      )
+  1103→    })
+  1104→    return list.sort((a: Participant, b: Participant) => {
+  1105→      let cmp = 0
+  1106→      if (sortKey === 'name') cmp = a.name.localeCompare(b.name)
+  1107→      else if (sortKey === 'score') cmp = a.score - b.score
+  1108→      else cmp = (a.order ?? 0) - (b.order ?? 0)
+  1109→      return sortDir === 'asc' ? cmp : -cmp
+  1110→    })
+  1111→  }, [state.participants, filter, sortKey, sortDir])
+  1112→
+  1113→  const save = async (data: any, id?: string) => {
+  1114→    try {
+  1115→      const url = id ? `/api/participants/${id}` : '/api/participants'
+  1116→      const method = id ? 'PUT' : 'POST'
+  1117→      // NOTE: `school` and `photoDataUrl` are passed in the body for
+  1118→      // forward-compat. The current Prisma schema doesn't have these
+  1119→      // columns yet, so the API silently ignores them. We persist them
+  1120→      // client-side via localStorage so they survive page reloads.
+  1121→      const r = await fetch(url, {
+  1122→        method,
+  1123→        headers: { 'Content-Type': 'application/json' },
+  1124→        body: JSON.stringify(data),
+  1125→      })
+  1126→      if (!r.ok) throw new Error()
+  1127→      if (data.name) {
+  1128→        setParticipantExtra(data.name, {
+  1129→          school: data.school || '',
+  1130→          photoDataUrl: data.photoDataUrl || '',
+  1131→        })
+  1132→      }
+  1133→      notify(id ? 'Participant updated' : 'Participant added', 'success')
+  1134→      setEditing(null); setCreating(false)
+  1135→      window.location.reload()
+  1136→    } catch { notify('Failed to save participant', 'error') }
+  1137→  }
+  1138→
+  1139→  const del = async (id: string) => {
+  1140→    if (!confirm('Remove this participant?')) return
+  1141→    try {
+  1142→      await fetch(`/api/participants/${id}`, { method: 'DELETE' })
+  1143→      notify('Participant removed', 'info')
+  1144→      window.location.reload()
+  1145→    } catch { notify('Failed to remove', 'error') }
+  1146→  }
+  1147→
+  1148→  const resetScore = async (id: string) => {
+  1149→    try {
+  1150→      await fetch(`/api/participants/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resetScore: true }) })
+  1151→      notify('Score reset', 'info')
+  1152→    } catch { notify('Failed to reset', 'error') }
+  1153→  }
+  1154→
+  1155→  const setSort = (key: SortKey) => {
+  1156→    if (key === sortKey) {
+  1157→      setSortDir(prev => (prev === 'asc' ? 'desc' : 'asc'))
+  1158→    } else {
+  1159→      setSortKey(key)
+  1160→      setSortDir(key === 'score' ? 'desc' : 'asc')
+  1161→    }
+  1162→  }
+  1163→
+  1164→  return (
+  1165→    <div className="space-y-6 max-w-7xl">
+  1166→      <SectionHeader
+  1167→        title="Participants"
+  1168→        subtitle="Manage contestants, teams, photos and starting scores."
+  1169→        action={
+  1170→          <div className="flex gap-2 flex-wrap">
+  1171→            <PremiumButton
+  1172→              variant="ghost"
+  1173→              icon={RotateCcw}
+  1174→              onClick={() => { sound.click(); emit.resetScores(); notify('All scores reset to 0', 'info') }}
+  1175→            >
+  1176→              Reset All Scores
+  1177→            </PremiumButton>
+  1178→            <PremiumButton variant="secondary" icon={Upload} onClick={() => { sound.click(); setShowImport(true) }}>
+  1179→              Import CSV
+  1180→            </PremiumButton>
+  1181→            <PremiumButton variant="cyan" icon={Plus} onClick={() => setCreating(true)}>Add Participant</PremiumButton>
+  1182→          </div>
+  1183→        }
+  1184→      />
+  1185→
+  1186→      {/* Filter + Sort row */}
+  1187→      <GlassCard className="p-4 animate-fade-in">
+  1188→        <div className="flex gap-3 flex-wrap items-center">
+  1189→          <div className="relative flex-1 min-w-[220px] group">
+  1190→            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 transition-colors group-focus-within:text-blue-400" />
+  1191→            <input
+  1192→              value={filter}
+  1193→              onChange={(e) => setFilter(e.target.value)}
+  1194→              placeholder="Search by name, team, or school…"
+  1195→              className="w-full pl-10 pr-3 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white placeholder:text-slate-500 focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all"
+  1196→            />
+  1197→          </div>
+  1198→          <div className="flex items-center gap-1.5">
+  1199→            <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
+  1200→            <SortChip active={sortKey === 'name'} dir={sortDir} onClick={() => setSort('name')}>Name</SortChip>
+  1201→            <SortChip active={sortKey === 'score'} dir={sortDir} onClick={() => setSort('score')}>Score</SortChip>
+  1202→            <SortChip active={sortKey === 'order'} dir={sortDir} onClick={() => setSort('order')}>Order</SortChip>
+  1203→          </div>
+  1204→          <Badge variant="blue" size="sm">{filteredSorted.length} shown</Badge>
+  1205→        </div>
+  1206→      </GlassCard>
+  1207→
+  1208→      {/* Participants table (card-style rows) */}
+  1209→      {filteredSorted.length === 0 ? (
+  1210→        <GlassCard className="text-center py-16 animate-fade-in">
+  1211→          <Users className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+  1212→          <div className="text-slate-400 text-sm">
+  1213→            {state.participants.length === 0 ? 'No participants yet.' : 'No matches for your search.'}
+  1214→          </div>
+  1215→        </GlassCard>
+  1216→      ) : (
+  1217→        <div className="space-y-2">
+  1218→          {/* Sticky header row (desktop only) */}
+  1219→          <div className="hidden md:grid grid-cols-[64px_1.6fr_1fr_1fr_120px_160px] gap-3 px-4 py-2 text-[10px] uppercase tracking-widest text-slate-500 font-semibold">
+  1220→            <div>Rank</div>
+  1221→            <div>Participant</div>
+  1222→            <div>Team</div>
+  1223→            <div>School</div>
+  1224→            <div className="text-right">Score</div>
+  1225→            <div className="text-right">Actions</div>
+  1226→          </div>
+  1227→          {filteredSorted.map((p: Participant, i: number) => {
+  1228→            const extra = getParticipantExtra(p.name)
+  1229→            const photo = extra.photoDataUrl || p.photoDataUrl || null
+  1230→            const school = extra.school || p.school || ''
+  1231→            return (
+  1232→              <GlassCard
+  1233→                key={p.id}
+  1234→                hover
+  1235→                className="p-4 animate-fade-in"
+  1236→                style={{ animationDelay: `${Math.min(i * 30, 400)}ms` }}
+  1237→              >
+  1238→                <div className="grid grid-cols-2 md:grid-cols-[64px_1.6fr_1fr_1fr_120px_160px] gap-3 md:items-center">
+  1239→                  {/* Rank */}
+  1240→                  <div className="flex items-center gap-2 md:block">
+  1241→                    <span className="md:hidden text-[10px] uppercase tracking-widest text-slate-500 font-semibold">Rank</span>
+  1242→                    <span
+  1243→                      className="font-display font-black text-lg"
+  1244→                      style={{ color: i < 3 ? medalColors[i] : 'var(--qb-muted-dim)' }}
+  1245→                    >
+  1246→                      {i + 1}
+  1247→                    </span>
+  1248→                  </div>
+  1249→
+  1250→                  {/* Participant (color dot + optional avatar + name) */}
+  1251→                  <div className="flex items-center gap-2.5 min-w-0 md:col-span-1">
+  1252→                    {photo ? (
+  1253→                      <img
+  1254→                        src={photo}
+  1255→                        alt={p.name}
+  1256→                        className="w-9 h-9 rounded-full object-cover flex-shrink-0"
+  1257→                        style={{ border: `2px solid ${p.color}`, boxShadow: `0 0 10px ${p.color}60` }}
+  1258→                      />
+  1259→                    ) : (
+  1260→                      <div
+  1261→                        className="w-9 h-9 rounded-full flex-shrink-0 flex items-center justify-center"
+  1262→                        style={{ background: `${p.color}20`, border: `1px solid ${p.color}60` }}
+  1263→                      >
+  1264→                        <span className="text-xs font-bold" style={{ color: p.color }}>
+  1265→                          {p.name.charAt(0).toUpperCase()}
+  1266→                        </span>
+  1267→                      </div>
+  1268→                    )}
+  1269→                    <div className="min-w-0">
+  1270→                      <div className="text-sm font-semibold text-white truncate flex items-center gap-1.5">
+  1271→                        <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: p.color, boxShadow: `0 0 8px ${p.color}80` }} />
+  1272→                        <span className="truncate">{p.name}</span>
+  1273→                      </div>
+  1274→                      {/* Mobile-only meta line: team · school */}
+  1275→                      <div className="md:hidden text-xs text-slate-400 mt-0.5 truncate">
+  1276→                        {p.team && <span>{p.team}</span>}
+  1277→                        {p.team && school && <span className="mx-1">·</span>}
+  1278→                        {school && <span>{school}</span>}
+  1279→                        {!p.team && !school && <span className="italic text-slate-600">No team</span>}
+  1280→                      </div>
+  1281→                    </div>
+  1282→                  </div>
+  1283→
+  1284→                  {/* Team (desktop) */}
+  1285→                  <div className="hidden md:block text-xs text-slate-400 truncate">{p.team || '—'}</div>
+  1286→
+  1287→                  {/* School (desktop) */}
+  1288→                  <div className="hidden md:block text-xs text-slate-400 truncate">{school || '—'}</div>
+  1289→
+  1290→                  {/* Score */}
+  1291→                  <div className="flex items-baseline md:justify-end gap-1.5 md:col-span-1 col-span-2">
+  1292→                    <span className="md:hidden text-[10px] uppercase tracking-widest text-slate-500 font-semibold">Score</span>
+  1293→                    <span className="font-display font-black text-2xl md:text-right w-full md:w-auto" style={{ color: p.color }}>{p.score}</span>
+  1294→                  </div>
+  1295→
+  1296→                  {/* Actions */}
+  1297→                  <div className="flex gap-1 md:justify-end col-span-2 md:col-span-1">
+  1298→                    <button
+  1299→                      onClick={() => resetScore(p.id)}
+  1300→                      title="Reset score"
+  1301→                      className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-amber-300 hover:bg-amber-500/10 transition-all"
+  1302→                    >
+  1303→                      <RotateCcw className="w-3.5 h-3.5" />
+  1304→                    </button>
+  1305→                    <button
+  1306→                      onClick={() => { sound.click(); setEditing(p) }}
+  1307→                      title="Edit"
+  1308→                      className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-blue-300 hover:bg-blue-500/10 transition-all"
+  1309→                    >
+  1310→                      <Pencil className="w-3.5 h-3.5" />
+  1311→                    </button>
+  1312→                    <button
+  1313→                      onClick={() => del(p.id)}
+  1314→                      title="Delete"
+  1315→                      className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-red-300 hover:bg-red-500/10 transition-all"
+  1316→                    >
+  1317→                      <Trash2 className="w-3.5 h-3.5" />
+  1318→                    </button>
+  1319→                  </div>
+  1320→                </div>
+  1321→              </GlassCard>
+  1322→            )
+  1323→          })}
+  1324→        </div>
+  1325→      )}
+  1326→
+  1327→      {(editing || creating) && (
+  1328→        <ParticipantModal
+  1329→          initial={editing}
+  1330→          onClose={() => { setEditing(null); setCreating(false) }}
+  1331→          onSave={save}
+  1332→        />
+  1333→      )}
+  1334→
+  1335→      {showImport && (
+  1336→        <ImportCSVModal
+  1337→          onClose={() => setShowImport(false)}
+  1338→          onImported={() => { setShowImport(false); window.location.reload() }}
+  1339→          notify={notify}
+  1340→        />
+  1341→      )}
+  1342→    </div>
+  1343→  )
+  1344→}
+  1345→
+  1346→/* ============================================================
+  1347→   SORT CHIP — toggleable sort pill used in ParticipantsTab
+  1348→   ============================================================ */
+  1349→function SortChip({ active, dir, onClick, children }: {
+  1350→  active: boolean
+  1351→  dir: SortDir
+  1352→  onClick: () => void
+  1353→  children: React.ReactNode
+  1354→}) {
+  1355→  return (
+  1356→    <button
+  1357→      onClick={() => { sound.click(); onClick() }}
+  1358→      className={`qb-ripple inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
+  1359→        active
+  1360→          ? 'text-blue-300 bg-blue-500/10 border-blue-400/30'
+  1361→          : 'text-slate-400 hover:text-white hover:bg-white/5 border-transparent'
+  1362→      }`}
+  1363→    >
+  1364→      {children}
+  1365→      {active && (dir === 'asc'
+  1366→        ? <ArrowUp className="w-3 h-3" />
+  1367→        : <ArrowDown className="w-3 h-3" />)}
+  1368→    </button>
+  1369→  )
+  1370→}
+  1371→
+  1372→function ParticipantModal({ initial, onClose, onSave }: {
+  1373→  initial: Participant | null
+  1374→  onClose: () => void
+  1375→  onSave: (data: any, id?: string) => void
+  1376→}) {
+  1377→  const [name, setName] = useState(initial?.name || '')
+  1378→  const [team, setTeam] = useState(initial?.team || '')
+  1379→  const [school, setSchool] = useState(
+  1380→    initial?.school || (initial ? getParticipantExtra(initial.name).school || '' : '')
+  1381→  )
+  1382→  const [color, setColor] = useState(initial?.color || CONTESTANT_COLORS[0])
+  1383→  const [photoDataUrl, setPhotoDataUrl] = useState<string>(
+  1384→    initial?.photoDataUrl || (initial ? getParticipantExtra(initial.name).photoDataUrl || '' : '')
+  1385→  )
+  1386→  const [photoLoading, setPhotoLoading] = useState(false)
+  1387→  const fileInputRef = useRef<HTMLInputElement>(null)
+  1388→
+  1389→  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  1390→    const file = e.target.files?.[0]
+  1391→    if (!file) return
+  1392→    if (!file.type.match(/^image\/(png|jpe?g)$/i)) {
+  1393→      alert('Please select a PNG or JPG image.')
+  1394→      if (fileInputRef.current) fileInputRef.current.value = ''
+  1395→      return
+  1396→    }
+  1397→    if (file.size > 2 * 1024 * 1024) {
+  1398→      alert('Image must be under 2 MB.')
+  1399→      if (fileInputRef.current) fileInputRef.current.value = ''
+  1400→      return
+  1401→    }
+  1402→    setPhotoLoading(true)
+  1403→    try {
+  1404→      const dataUrl = await readFileAsDataUrl(file)
+  1405→      setPhotoDataUrl(dataUrl)
+  1406→    } catch {
+  1407→      alert('Failed to read image file.')
+  1408→    }
+  1409→    setPhotoLoading(false)
+  1410→    if (fileInputRef.current) fileInputRef.current.value = ''
+  1411→  }
+  1412→
+  1413→  return (
+  1414→    <ModalShell
+  1415→      title={initial ? 'Edit Participant' : 'Add Participant'}
+  1416→      icon={Users}
+  1417→      onClose={onClose}
+  1418→      onSave={() => onSave({ name, team, school, color, photoDataUrl: photoDataUrl || undefined }, initial?.id)}
+  1419→      saveLabel={initial ? 'Save Changes' : 'Add Participant'}
+  1420→      accent="cyan"
+  1421→    >
+  1422→      {/* Photo / Avatar upload */}
+  1423→      <FieldLabel>Photo / Avatar</FieldLabel>
+  1424→      <div className="flex items-center gap-4">
+  1425→        <div className="relative flex-shrink-0">
+  1426→          {photoDataUrl ? (
+  1427→            <img
+  1428→              src={photoDataUrl}
+  1429→              alt="Avatar preview"
+  1430→              className="w-20 h-20 rounded-full object-cover"
+  1431→              style={{ border: `2px solid ${color}`, boxShadow: `0 0 16px ${color}60` }}
+  1432→            />
+  1433→          ) : (
+  1434→            <div
+  1435→              className="w-20 h-20 rounded-full flex items-center justify-center"
+  1436→              style={{ background: `${color}20`, border: `2px dashed ${color}80` }}
+  1437→            >
+  1438→              {photoLoading ? (
+  1439→                <span className="w-6 h-6 border-2 border-current border-t-transparent rounded-full animate-spin" style={{ color }} />
+  1440→              ) : (
+  1441→                <ImageIcon className="w-7 h-7" style={{ color: `${color}cc` }} />
+  1442→              )}
+  1443→            </div>
+  1444→          )}
+  1445→        </div>
+  1446→        <div className="flex-1 space-y-2 min-w-0">
+  1447→          <input
+  1448→            ref={fileInputRef}
+  1449→            type="file"
+  1450→            accept="image/png,image/jpeg"
+  1451→            onChange={handlePhotoChange}
+  1452→            className="hidden"
+  1453→          />
+  1454→          <PremiumButton
+  1455→            type="button"
+  1456→            variant="secondary"
+  1457→            size="sm"
+  1458→            icon={Upload}
+  1459→            onClick={() => fileInputRef.current?.click()}
+  1460→            loading={photoLoading}
+  1461→          >
+  1462→            {photoDataUrl ? 'Change Photo' : 'Upload Photo'}
+  1463→          </PremiumButton>
+  1464→          {photoDataUrl && (
+  1465→            <button
+  1466→              type="button"
+  1467→              onClick={() => { sound.click(); setPhotoDataUrl('') }}
+  1468→              className="qb-ripple block text-xs text-red-300 hover:text-red-200 font-semibold"
+  1469→            >
+  1470→              Remove Photo
+  1471→            </button>
+  1472→          )}
+  1473→          <div className="text-[11px] text-slate-500">PNG or JPG, up to 2 MB.</div>
+  1474→        </div>
+  1475→      </div>
+  1476→
+  1477→      <FieldLabel>Name</FieldLabel>
+  1478→      <PremiumInput value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="Participant name…" />
+  1479→
+  1480→      <FieldLabel>Team (optional)</FieldLabel>
+  1481→      <PremiumInput value={team} onChange={(e) => setTeam(e.target.value)} placeholder="Team name…" />
+  1482→
+  1483→      <FieldLabel>School / Barangay (optional)</FieldLabel>
+  1484→      <PremiumInput value={school} onChange={(e) => setSchool(e.target.value)} placeholder="School or barangay affiliation…" />
+  1485→
+  1486→      <FieldLabel>Color</FieldLabel>
+  1487→      <div className="flex gap-2 flex-wrap">
+  1488→        {CONTESTANT_COLORS.map(c => (
+  1489→          <button
+  1490→            key={c}
+  1491→            onClick={() => setColor(c)}
+  1492→            type="button"
+  1493→            className="w-8 h-8 rounded-lg transition-transform hover:scale-110"
+  1494→            style={{
+  1495→              background: c,
+  1496→              border: color === c ? '2px solid #fff' : '2px solid transparent',
+  1497→              boxShadow: color === c ? `0 0 16px ${c}80` : 'none',
+  1498→            }}
+  1499→          />
+  1500→        ))}
+  1501→      </div>
+  1502→    </ModalShell>
+  1503→  )
+  1504→}
+  1505→
+  1506→/* ============================================================
+  1507→   IMPORT CSV MODAL — bulk participant upload via pasted text or .csv file
+  1508→   ============================================================ */
+  1509→function ImportCSVModal({ onClose, onImported, notify }: {
+  1510→  onClose: () => void
+  1511→  onImported: () => void
+  1512→  notify: (m: string, t?: any) => void
+  1513→}) {
+  1514→  const [csvText, setCsvText] = useState('')
+  1515→  const [importing, setImporting] = useState(false)
+  1516→  const fileInputRef = useRef<HTMLInputElement>(null)
+  1517→
+  1518→  const parsedRows = useMemo(() => parseParticipantsCSV(csvText), [csvText])
+  1519→
+  1520→  const handleFile = async (file: File) => {
+  1521→    try {
+  1522→      const text = await readFileAsText(file)
+  1523→      setCsvText(text)
+  1524→    } catch { notify('Failed to read file', 'error') }
+  1525→  }
+  1526→
+  1527→  const doImport = async () => {
+  1528→    if (parsedRows.length === 0) {
+  1529→      notify('No valid rows. CSV needs a header: name,team,school', 'error')
+  1530→      return
+  1531→    }
+  1532→    setImporting(true)
+  1533→    let ok = 0
+  1534→    for (const p of parsedRows) {
+  1535→      try {
+  1536→        const r = await fetch('/api/participants', {
+  1537→          method: 'POST',
+  1538→          headers: { 'Content-Type': 'application/json' },
+  1539→          body: JSON.stringify({ name: p.name, team: p.team, school: p.school }),
+  1540→        })
+  1541→        if (r.ok) {
+  1542→          ok++
+  1543→          setParticipantExtra(p.name, { school: p.school || '', photoDataUrl: '' })
+  1544→        }
+  1545→      } catch {}
+  1546→    }
+  1547→    setImporting(false)
+  1548→    notify(`Imported ${ok} of ${parsedRows.length} participant${ok !== 1 ? 's' : ''}`, 'success')
+  1549→    onImported()
+  1550→  }
+  1551→
+  1552→  const saveLabel = importing
+  1553→    ? 'Importing…'
+  1554→    : parsedRows.length > 0
+  1555→      ? `Import ${parsedRows.length} participant${parsedRows.length !== 1 ? 's' : ''}`
+  1556→      : 'Import'
+  1557→
+  1558→  return (
+  1559→    <ModalShell
+  1560→      title="Bulk Import Participants"
+  1561→      icon={Upload}
+  1562→      onClose={onClose}
+  1563→      onSave={doImport}
+  1564→      saveLabel={saveLabel}
+  1565→      accent="cyan"
+  1566→      wide
+  1567→    >
+  1568→      <div>
+  1569→        <FieldLabel>Paste CSV data</FieldLabel>
+  1570→        <PremiumTextarea
+  1571→          value={csvText}
+  1572→          onChange={(e) => setCsvText(e.target.value)}
+  1573→          rows={9}
+  1574→          placeholder={'name,team,school\nJuan Dela Cruz,Team A,Central School\nMaria Santos,Team B,North District'}
+  1575→        />
+  1576→      </div>
+  1577→
+  1578→      <div className="flex items-start gap-2 text-xs text-slate-500">
+  1579→        <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+  1580→        <span>
+  1581→          CSV format: <code className="text-cyan-300 bg-cyan-500/10 px-1 py-0.5 rounded">name, team, school</code> (header row required). Tab-separated also accepted.
+  1582→        </span>
+  1583→      </div>
+  1584→
+  1585→      <div className="flex items-center gap-3 pt-3 border-t qb-border-default flex-wrap">
+  1586→        <input
+  1587→          ref={fileInputRef}
+  1588→          type="file"
+  1589→          accept=".csv,text/csv"
+  1590→          className="hidden"
+  1591→          onChange={(e) => {
+  1592→            const f = e.target.files?.[0]
+  1593→            if (f) handleFile(f)
+  1594→            if (fileInputRef.current) fileInputRef.current.value = ''
+  1595→          }}
+  1596→        />
+  1597→        <PremiumButton
+  1598→          type="button"
+  1599→          variant="secondary"
+  1600→          size="sm"
+  1601→          icon={Upload}
+  1602→          onClick={() => fileInputRef.current?.click()}
+  1603→        >
+  1604→          Upload .csv file
+  1605→        </PremiumButton>
+  1606→        {parsedRows.length > 0 && (
+  1607→          <Badge variant="emerald" size="sm" dot>{parsedRows.length} row{parsedRows.length !== 1 ? 's' : ''} detected</Badge>
+  1608→        )}
+  1609→      </div>
+  1610→    </ModalShell>
+  1611→  )
+  1612→}
+  1613→
+  1614→/* ============================================================
+  1615→   COMPETITION TAB
+  1616→   ============================================================ */
+  1617→function CompetitionTab({ notify }: { notify: (m: string, t?: any) => void }) {
+  1618→  const { state, emit: rawEmit } = useQuizState()
+  1619→  const emit = makeEmit(rawEmit)
+  1620→  const [title, setTitle] = useState(state.title)
+  1621→  const [subtitle, setSubtitle] = useState(state.subtitle)
+  1622→  const [saving, setSaving] = useState(false)
+  1623→
+  1624→  // Sync local inputs when the server-side title/subtitle changes.
+  1625→  // Use a key tracker so we don't override in-progress edits.
+  1626→  const [lastSynced, setLastSynced] = useState({ title: state.title, subtitle: state.subtitle })
+  1627→  if (state.title !== lastSynced.title || state.subtitle !== lastSynced.subtitle) {
+  1628→    setLastSynced({ title: state.title, subtitle: state.subtitle })
+  1629→    setTitle(state.title)
+  1630→    setSubtitle(state.subtitle)
+  1631→  }
+  1632→
+  1633→  const saveMeta = async () => {
+  1634→    setSaving(true)
+  1635→    try {
+  1636→      await fetch('/api/competition', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, subtitle }) })
+  1637→      emit.setMeta({ title, subtitle })
+  1638→      notify('Competition info saved', 'success')
+  1639→    } catch { notify('Failed to save', 'error') }
+  1640→    setSaving(false)
+  1641→  }
+  1642→
+  1643→  return (
+  1644→    <div className="space-y-6 max-w-4xl">
+  1645→      <div className="animate-fade-in">
+  1646→        <h2 className="font-display text-3xl font-bold qb-text-gradient mb-1">Competition</h2>
+  1647→        <p className="text-sm text-slate-400">Edit the competition title, control the live state, and manage rounds.</p>
+  1648→      </div>
+  1649→
+  1650→      {/* Display Title */}
+  1651→      <GlassCard className="p-6 animate-fade-in" style={{ animationDelay: '80ms' }}>
+  1652→        <div className="flex items-center gap-2.5 mb-4">
+  1653→          <div className="w-8 h-8 rounded-lg qb-grad-purple flex items-center justify-center">
+  1654→            <Sparkles className="w-4 h-4 text-white" />
+  1655→          </div>
+  1656→          <div>
+  1657→            <h3 className="font-display font-bold text-sm text-white">Display Title</h3>
+  1658→            <div className="text-[10px] uppercase tracking-widest text-slate-500">Shown on the big screen</div>
+  1659→          </div>
+  1660→        </div>
+  1661→        <div className="space-y-3">
+  1662→          <div>
+  1663→            <FieldLabel>Title</FieldLabel>
+  1664→            <PremiumInput value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Competition title…" />
+  1665→          </div>
+  1666→          <div>
+  1667→            <FieldLabel>Subtitle</FieldLabel>
+  1668→            <PremiumInput value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder="Optional subtitle…" />
+  1669→          </div>
+  1670→          <div className="pt-1">
+  1671→            <PremiumButton variant="primary" icon={Save} onClick={saveMeta} loading={saving}>
+  1672→              {saving ? 'Saving…' : 'Save'}
+  1673→            </PremiumButton>
+  1674→          </div>
+  1675→        </div>
+  1676→      </GlassCard>
+  1677→
+  1678→      {/* Live Controls */}
+  1679→      <GlassCard className="p-6 animate-fade-in" style={{ animationDelay: '160ms' }}>
+  1680→        <div className="flex items-center gap-2.5 mb-4">
+  1681→          <div className="w-8 h-8 rounded-lg qb-grad-blue flex items-center justify-center">
+  1682→            <Play className="w-4 h-4 text-white" />
+  1683→          </div>
+  1684→          <div>
+  1685→            <h3 className="font-display font-bold text-sm text-white">Live Controls</h3>
+  1686→            <div className="text-[10px] uppercase tracking-widest text-slate-500">Run / pause / stop the show</div>
+  1687→          </div>
+  1688→        </div>
+  1689→        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+  1690→          <PremiumButton
+  1691→            variant="success"
+  1692→            size="lg"
+  1693→            icon={Play}
+  1694→            onClick={() => { emit.setStatus('RUNNING'); notify('Competition started', 'success') }}
+  1695→            className="w-full flex-col"
+  1696→          >
+  1697→            Start
+  1698→          </PremiumButton>
+  1699→          <PremiumButton
+  1700→            variant="secondary"
+  1701→            size="lg"
+  1702→            icon={Pause}
+  1703→            onClick={() => { emit.setStatus('PAUSED'); notify('Paused', 'info') }}
+  1704→            className="w-full flex-col"
+  1705→          >
+  1706→            Pause
+  1707→          </PremiumButton>
+  1708→          <PremiumButton
+  1709→            variant="secondary"
+  1710→            size="lg"
+  1711→            icon={Square}
+  1712→            onClick={() => { emit.setStatus('IDLE'); notify('Set to idle', 'info') }}
+  1713→            className="w-full flex-col"
+  1714→          >
+  1715→            Stop
+  1716→          </PremiumButton>
+  1717→          <PremiumButton
+  1718→            variant="danger"
+  1719→            size="lg"
+  1720→            icon={RotateCcw}
+  1721→            onClick={() => { if (confirm('Reset everything?')) { emit.resetCompetition(); notify('Reset complete', 'info') } }}
+  1722→            className="w-full flex-col"
+  1723→          >
+  1724→            Reset
+  1725→          </PremiumButton>
+  1726→        </div>
+  1727→      </GlassCard>
+  1728→
+  1729→      {/* Round Control */}
+  1730→      <GlassCard className="p-6 animate-fade-in" style={{ animationDelay: '240ms' }}>
+  1731→        <div className="flex items-center gap-2.5 mb-4">
+  1732→          <div className="w-8 h-8 rounded-lg qb-grad-cyan flex items-center justify-center">
+  1733→            <BarChart3 className="w-4 h-4 text-slate-900" />
+  1734→          </div>
+  1735→          <div>
+  1736→            <h3 className="font-display font-bold text-sm text-white">Round Control</h3>
+  1737→            <div className="text-[10px] uppercase tracking-widest text-slate-500">Current round number</div>
+  1738→          </div>
+  1739→        </div>
+  1740→        <div className="flex items-center gap-4">
+  1741→          <div
+  1742→            className="font-display font-black text-5xl qb-text-gradient-cyan"
+  1743→            style={{ textShadow: '0 0 30px rgba(34, 211, 238, 0.4)' }}
+  1744→          >
+  1745→            {state.round}
+  1746→          </div>
+  1747→          <span className="text-sm text-slate-400">current round</span>
+  1748→          <div className="flex-1" />
+  1749→          <div className="flex gap-2">
+  1750→            <button
+  1751→              onClick={() => emit.setRound(Math.max(1, state.round - 1))}
+  1752→              className="qb-ripple w-11 h-11 rounded-xl qb-bg-elevated border qb-border-strong hover:border-blue-400/40 text-white flex items-center justify-center transition-all"
+  1753→            >
+  1754→              <Minus className="w-4 h-4" />
+  1755→            </button>
+  1756→            <button
+  1757→              onClick={() => emit.setRound(state.round + 1)}
+  1758→              className="qb-ripple w-11 h-11 rounded-xl qb-grad-blue text-white flex items-center justify-center shadow-lg shadow-blue-500/25 hover:brightness-110 transition-all"
+  1759→            >
+  1760→              <Plus className="w-4 h-4" />
+  1761→            </button>
+  1762→          </div>
+  1763→        </div>
+  1764→      </GlassCard>
+  1765→
+  1766→      {/* Display Options */}
+  1767→      <GlassCard className="p-6 animate-fade-in" style={{ animationDelay: '320ms' }}>
+  1768→        <div className="flex items-center gap-2.5 mb-4">
+  1769→          <div className="w-8 h-8 rounded-lg qb-grad-emerald flex items-center justify-center">
+  1770→            <Tv className="w-4 h-4 text-white" />
+  1771→          </div>
+  1772→          <div>
+  1773→            <h3 className="font-display font-bold text-sm text-white">Display Options</h3>
+  1774→            <div className="text-[10px] uppercase tracking-widest text-slate-500">Control what appears on the Audience Screen</div>
+  1775→          </div>
+  1776→        </div>
+  1777→
+  1778→        {/* Hide name list toggle */}
+  1779→        <div className="flex items-center gap-4 p-4 rounded-xl qb-bg-card border qb-border-default">
+  1780→          <div
+  1781→            className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
+  1782→            style={{
+  1783→              background: state.hideNameList ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)',
+  1784→              border: `1px solid ${state.hideNameList ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)'}`,
+  1785→            }}
+  1786→          >
+  1787→            {state.hideNameList ? (
+  1788→              <EyeOff className="w-5 h-5 text-red-400" />
+  1789→            ) : (
+  1790→              <Eye className="w-5 h-5 text-emerald-400" />
+  1791→            )}
+  1792→          </div>
+  1793→          <div className="flex-1 min-w-0">
+  1794→            <div className="font-semibold text-sm text-white">Participant Name List</div>
+  1795→            <div className="text-xs text-slate-400 mt-0.5">
+  1796→              {state.hideNameList
+  1797→                ? 'Hidden — the footer scoreboard strip is not shown on the Audience Display.'
+  1798→                : 'Visible — the footer shows all participants with their live scores.'}
+  1799→            </div>
+  1800→          </div>
+  1801→          <button
+  1802→            onClick={() => {
+  1803→              sound.click()
+  1804→              emit.setHideNameList(!state.hideNameList)
+  1805→              notify(state.hideNameList ? 'Name list is now visible' : 'Name list is now hidden', 'info')
+  1806→            }}
+  1807→            className="qb-ripple relative w-14 h-8 rounded-full transition-all duration-300 flex-shrink-0"
+  1808→            style={{
+  1809→              background: state.hideNameList ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)',
+  1810→              border: `1px solid ${state.hideNameList ? 'rgba(239, 68, 68, 0.5)' : 'rgba(16, 185, 129, 0.5)'}`,
+  1811→            }}
+  1812→            aria-label={state.hideNameList ? 'Show name list' : 'Hide name list'}
+  1813→          >
+  1814→            <span
+  1815→              className="absolute top-1/2 -translate-y-1/2 w-6 h-6 rounded-full transition-all duration-300 shadow-md"
+  1816→              style={{
+  1817→                left: state.hideNameList ? 'calc(100% - 28px)' : '4px',
+  1818→                background: state.hideNameList ? '#EF4444' : '#10B981',
+  1819→                boxShadow: `0 0 12px ${state.hideNameList ? 'rgba(239, 68, 68, 0.6)' : 'rgba(16, 185, 129, 0.6)'}`,
+  1820→              }}
+  1821→            />
+  1822→          </button>
+  1823→        </div>
+  1824→
+  1825→        {/* Status hint */}
+  1826→        <div className="mt-3 flex items-center gap-2 text-xs text-slate-500">
+  1827→          <Info className="w-3.5 h-3.5" />
+  1828→          <span>
+  1829→            When hidden, the Audience Display shows only the question, timer, and winner — useful for focused
+  1830→            question rounds where scores should not distract contestants.
+  1831→          </span>
+  1832→        </div>
+  1833→      </GlassCard>
+  1834→    </div>
+  1835→  )
+  1836→}
+  1837→
+  1838→/* ============================================================
+  1839→   DATA TAB (Import / Export / Backup & Restore)
+  1840→   ============================================================ */
+  1841→function DataTab({ notify }: { notify: (m: string, t?: any) => void }) {
+  1842→  const { state, emit: rawEmit } = useQuizState()
+  1843→  const emit = makeEmit(rawEmit)
+  1844→  const { lastSaved, saveNow } = useAutoSave(state)
+  1845→
+  1846→  const [importText, setImportText] = useState('')
+  1847→  const [exportData, setExportData] = useState<any>(null)
+  1848→  const [restoreOpen, setRestoreOpen] = useState(false)
+  1849→  const [restoreText, setRestoreText] = useState('')
+  1850→  const [csvText, setCsvText] = useState('')
+  1851→  const [busy, setBusy] = useState(false)
+  1852→
+  1853→  /* ----- Section 3: Legacy JSON Export/Import ----- */
+  1854→  const doExport = async () => {
+  1855→    try {
+  1856→      const r = await fetch('/api/import-export')
+  1857→      const d = await r.json()
+  1858→      setExportData(d)
+  1859→      notify('Export ready — copy the JSON below', 'success')
+  1860→    } catch { notify('Export failed', 'error') }
+  1861→  }
+  1862→
+  1863→  const doImport = async (replace: boolean) => {
+  1864→    try {
+  1865→      const data = JSON.parse(importText)
+  1866→      const r = await fetch('/api/import-export', {
+  1867→        method: 'POST', headers: { 'Content-Type': 'application/json' },
+  1868→        body: JSON.stringify({ ...data, replace }),
+  1869→      })
+  1870→      const d = await r.json()
+  1871→      notify(`Imported ${d.importedQuestions} questions, ${d.importedParticipants} participants`, 'success')
+  1872→      window.location.reload()
+  1873→    } catch (e) {
+  1874→      notify('Invalid JSON', 'error')
+  1875→    }
+  1876→  }
+  1877→
+  1878→  const reseed = async () => {
+  1879→    if (!confirm('Wipe ALL data and reload demo content?')) return
+  1880→    await fetch('/api/seed', { method: 'POST' })
+  1881→    notify('Database reseeded', 'success')
+  1882→    window.location.reload()
+  1883→  }
+  1884→
+  1885→  /* ----- Section 1: Export & Reports handlers ----- */
+  1886→  const onExportPDF = () => {
+  1887→    try { exportResultsPDF(state); notify('Opening PDF report…', 'success') }
+  1888→    catch { notify('Failed to generate PDF', 'error') }
+  1889→  }
+  1890→  const onExportQuestionsCSV = () => {
+  1891→    try { exportQuestionsCSV(state.questions); notify('Question bank CSV downloaded', 'success') }
+  1892→    catch { notify('Failed to export questions', 'error') }
+  1893→  }
+  1894→  const onExportLogCSV = () => {
+  1895→    try { exportBuzzLogCSV(state.buzzLog); notify('Competition log CSV downloaded', 'success') }
+  1896→    catch { notify('Failed to export log', 'error') }
+  1897→  }
+  1898→  const onExportBackup = () => {
+  1899→    try { exportBackupJSON(state); notify('Full backup downloaded', 'success') }
+  1900→    catch { notify('Failed to export backup', 'error') }
+  1901→  }
+  1902→
+  1903→  /* ----- Section 2: Backup & Restore handlers ----- */
+  1904→  const onSaveBackupNow = () => {
+  1905→    saveNow()
+  1906→    try { exportBackupJSON(state); notify('Backup saved and downloaded', 'success') }
+  1907→    catch { notify('Backup saved locally (download failed)', 'info') }
+  1908→  }
+  1909→
+  1910→  const onRestoreFile = async (file: File) => {
+  1911→    try {
+  1912→      const text = await readFileAsText(file)
+  1913→      setRestoreText(text)
+  1914→      notify('Backup file loaded', 'info')
+  1915→    } catch { notify('Failed to read file', 'error') }
+  1916→  }
+  1917→
+  1918→  // Parse on demand (cheap for small JSON); null when empty/invalid
+  1919→  const parsedBackup = restoreText.trim() ? parseBackupJSON(restoreText) : null
+  1920→
+  1921→  const doRestore = async () => {
+  1922→    if (!parsedBackup) { notify('Invalid backup JSON', 'error'); return }
+  1923→    setBusy(true)
+  1924→    try {
+  1925→      // Settings
+  1926→      if (parsedBackup.settings) {
+  1927→        emit.setSettings(parsedBackup.settings)
+  1928→      }
+  1929→      // Participants
+  1930→      if (Array.isArray(parsedBackup.participants) && parsedBackup.participants.length > 0) {
+  1931→        emit.updateParticipants(parsedBackup.participants)
+  1932→        await fetch('/api/import-export', {
+  1933→          method: 'POST', headers: { 'Content-Type': 'application/json' },
+  1934→          body: JSON.stringify({ participants: parsedBackup.participants, replace: false }),
+  1935→        })
+  1936→      }
+  1937→      // Questions
+  1938→      if (Array.isArray(parsedBackup.questions) && parsedBackup.questions.length > 0) {
+  1939→        emit.updateQuestions(parsedBackup.questions)
+  1940→        await fetch('/api/import-export', {
+  1941→          method: 'POST', headers: { 'Content-Type': 'application/json' },
+  1942→          body: JSON.stringify({ questions: parsedBackup.questions, replace: false }),
+  1943→        })
+  1944→      }
+  1945→      // buzzLog — no dedicated action in emit-compat; noted as skipped.
+  1946→      notify('Backup restored successfully', 'success')
+  1947→      setRestoreOpen(false)
+  1948→      setRestoreText('')
+  1949→    } catch (e) {
+  1950→      notify('Restore failed', 'error')
+  1951→    } finally {
+  1952→      setBusy(false)
+  1953→    }
+  1954→  }
+  1955→
+  1956→  /* ----- Section 4: Bulk CSV Import handlers ----- */
+  1957→  const onCsvFile = async (file: File) => {
+  1958→    try {
+  1959→      const text = await readFileAsText(file)
+  1960→      setCsvText(text)
+  1961→      notify('CSV file loaded', 'info')
+  1962→    } catch { notify('Failed to read CSV', 'error') }
+  1963→  }
+  1964→
+  1965→  const doImportCsv = async () => {
+  1966→    const rows = parseParticipantsCSV(csvText)
+  1967→    if (rows.length === 0) { notify('No valid rows found in CSV', 'error'); return }
+  1968→    setBusy(true)
+  1969→    try {
+  1970→      let count = 0
+  1971→      for (const r of rows) {
+  1972→        if (!r.name) continue
+  1973→        const res = await fetch('/api/participants', {
+  1974→          method: 'POST', headers: { 'Content-Type': 'application/json' },
+  1975→          body: JSON.stringify({ name: r.name, team: r.team || r.school || undefined }),
+  1976→        })
+  1977→        if (res.ok) count++
+  1978→      }
+  1979→      notify(`Imported ${count} participant${count === 1 ? '' : 's'}`, 'success')
+  1980→      setCsvText('')
+  1981→      window.location.reload()
+  1982→    } catch (e) {
+  1983→      notify('CSV import failed', 'error')
+  1984→    } finally {
+  1985→      setBusy(false)
+  1986→    }
+  1987→  }
+  1988→
+  1989→  return (
+  1990→    <div className="space-y-6 max-w-7xl">
+  1991→      {/* Page header */}
+  1992→      <div className="animate-fade-in">
+  1993→        <h2 className="font-display text-3xl font-bold qb-text-gradient mb-1">Import / Export</h2>
+  1994→        <p className="text-sm text-slate-400">Backup, restore, and export competition data.</p>
+  1995→      </div>
+  1996→
+  1997→      {/* ============ Section 1: Export & Reports ============ */}
+  1998→      <GlassCard className="p-6 animate-fade-in" style={{ animationDelay: '60ms' }}>
+  1999→        <div className="flex items-center gap-2.5 mb-4">
+  2000→          <div className="w-8 h-8 rounded-lg qb-grad-blue flex items-center justify-center shadow-lg shadow-blue-500/25">
+
+[showing lines 1-2000 of 3059; use offset=2001 with limit to continue reading]

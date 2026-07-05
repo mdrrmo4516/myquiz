@@ -1,0 +1,750 @@
+     1→     1→'use client'
+     2→     2→
+     3→     3→import { useEffect, useMemo, useState } from 'react'
+     4→     4→import {
+     5→     5→  Eye, Play, Pause, Square, CheckCircle2, Eraser, Search, Layers,
+     6→     6→  Trophy, Crown, Zap, Clock, Tv, Radio,
+     7→     7→  Image as ImageIcon, Mic, Lightbulb, FastForward,
+     8→     8→} from 'lucide-react'
+     9→     9→import { useQuizState } from '@/lib/use-quiz-state'
+    10→    10→import { makeEmit } from '@/lib/emit-compat'
+    11→    11→import { sound, useTimerBeeps } from '@/lib/sound'
+    12→    12→import { OPTION_LETTERS, groupBySchool } from '@/lib/types'
+    13→    13→import type { Question } from '@/lib/types'
+    14→    14→import { ExitButton, PremiumButton, Badge, ToggleSwitch, ConnectionBadge } from './shared'
+    15→    15→
+    16→    16→const TIMER_OPTIONS = [10, 15, 20, 30, 45, 60, 90, 120]
+    17→    17→
+    18→    18→export function HostPanel({ onExit }: { onExit: () => void }) {
+    19→    19→  const { state, connected, reconnecting, lastConnected, emit: rawEmit } = useQuizState()
+    20→    20→  const emit = makeEmit(rawEmit)
+    21→    21→  const [search, setSearch] = useState('')
+    22→    22→  // Default timer from settings, falls back to 30s
+    23→    23→  const [timerDur, setTimerDur] = useState(() => state.settings?.defaultTimeLimit || 30)
+    24→    24→  const [selectedQuestion, setSelectedQuestion] = useState<Question | null>(null)
+    25→    25→  const [now, setNow] = useState(() => Date.now())
+    26→    26→
+    27→    27→  // ── Round definitions ──
+    28→    28→  // Round 1 = Easy (25pts text, 50pts image)
+    29→    29→  // Round 2 = Average (75pts text, 100pts image)
+    30→    30→  // Round 3 = Difficult (150pts text)
+    31→    31→  // Round 4 = Final / Oral (200pts oral)
+    32→    32→  const ROUNDS = [
+    33→    33→    { num: 1, name: 'Round 1', subtitle: 'Easy', color: '#10B981', pointRange: [25, 50] as const },
+    34→    34→    { num: 2, name: 'Round 2', subtitle: 'Average', color: '#F59E0B', pointRange: [75, 100] as const },
+    35→    35→    { num: 3, name: 'Round 3', subtitle: 'Difficult', color: '#EF4444', pointRange: [150, 150] as const },
+    36→    36→    { num: 4, name: 'Final Round', subtitle: 'Oral', color: '#8B5CF6', pointRange: [200, 200] as const },
+    37→    37→  ]
+    38→    38→
+    39→    39→  // The active round is driven by state.round (synced across all panels).
+    40→    40→  // The host can switch rounds using the round selector buttons.
+    41→    41→  const activeRound = Math.max(1, Math.min(4, state.round))
+    42→    42→  const currentRoundDef = ROUNDS[activeRound - 1]
+    43→    43→
+    44→    44→  // When a question is selected, auto-set the timer based on its difficulty
+    45→    45→  // (uses the per-difficulty timer presets from App Settings)
+    46→    46→  const getTimerForQuestion = (q: Question | null): number => {
+    47→    47→    if (!q) return state.settings?.defaultTimeLimit || 30
+    48→    48→    const s = state.settings
+    49→    49→    if (q.questionType === 'image') return s?.timerEasy || 30
+    50→    50→    if (q.difficulty === 'easy') return s?.timerEasy || 30
+    51→    51→    if (q.difficulty === 'average') return s?.timerAverage || 45
+    52→    52→    if (q.difficulty === 'difficult') return s?.timerDifficult || 60
+    53→    53→    return s?.defaultTimeLimit || 30
+    54→    54→  }
+    55→    55→
+    56→    56→  // Tick local clock only while the image identification phase is active,
+    57→    57→  // so the host can see the countdown decrement between polls.
+    58→    58→  useEffect(() => {
+    59→    59→    if (!state.imagePhaseActive) return
+    60→    60→    const id = setInterval(() => setNow(Date.now()), 500)
+    61→    61→    return () => clearInterval(id)
+    62→    62→  }, [state.imagePhaseActive])
+    63→    63→
+    64→    64→  const imagePhaseRemaining = state.imagePhaseEndsAt
+    65→    65→    ? Math.max(0, Math.ceil((state.imagePhaseEndsAt - now) / 1000))
+    66→    66→    : 0
+    67→    67→
+    68→    68→  // ── Filter questions by the active round ──
+    69→    69→  // Each round shows only the questions whose points fall within that
+    70→    70→  // round's point range. This automatically groups:
+    71→    71→  //   Round 1 → 25pt (easy text) + 50pt (easy image)
+    72→    72→  //   Round 2 → 75pt (avg text) + 100pt (avg image)
+    73→    73→  //   Round 3 → 150pt (difficult text)
+    74→    74→  //   Final   → 200pt (oral)
+    75→    75→  const filteredQuestions = useMemo(() => {
+    76→    76→    let qs = state.questions.filter(q =>
+    77→    77→      q.points >= currentRoundDef.pointRange[0] && q.points <= currentRoundDef.pointRange[1]
+    78→    78→    )
+    79→    79→    if (search.trim()) {
+    80→    80→      const s = search.trim().toLowerCase()
+    81→    81→      qs = qs.filter(q => q.text.toLowerCase().includes(s))
+    82→    82→    }
+    83→    83→    return qs
+    84→    84→  }, [state.questions, currentRoundDef, search])
+    85→    85→
+    86→    86→  const liveQ = state.currentQuestion
+    87→    87→  const isSelectedLive = !!liveQ && !!selectedQuestion && liveQ.id === selectedQuestion.id
+    88→    88→  const buzzedP = state.participants.find(p => p.id === state.buzzedParticipantId)
+    89→    89→
+    90→    90→  // Round progress: count asked vs remaining in the current round
+    91→    91→  const roundQuestions = state.questions.filter(q =>
+    92→    92→    q.points >= currentRoundDef.pointRange[0] && q.points <= currentRoundDef.pointRange[1]
+    93→    93→  )
+    94→    94→  const askedCount = roundQuestions.filter(q => q.used).length
+    95→    95→  const remainingCount = roundQuestions.length - askedCount
+    96→    96→
+    97→    97→  // FEATURE 2 — Play countdown beeps on the host's laptop so they can hear them too
+    98→    98→  const enableSound = state.settings?.enableSoundEffects ?? true
+    99→    99→  useTimerBeeps(state.timerRemaining, state.timerRunning, enableSound)
+   100→   100→
+   101→   101→  return (
+   102→   102→    <div className="h-screen flex flex-col relative">
+   103→   103→      {/* Ambient mesh */}
+   104→   104→      <div className="absolute inset-0 qb-mesh-bg opacity-50 pointer-events-none" />
+   105→   105→
+   106→   106→      <Header
+   107→   107→        connected={connected}
+   108→   108→        reconnecting={reconnecting}
+   109→   109→        lastConnected={lastConnected}
+   110→   110→        round={state.round}
+   111→   111→        timerDur={timerDur}
+   112→   112→        onTimerDur={setTimerDur}
+   113→   113→        onExit={onExit}
+   114→   114→      />
+   115→   115→
+   116→   116→      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[320px_1fr_340px] overflow-hidden relative z-10">
+   117→   117→        {/* Left: question bank */}
+   118→   118→        <aside className="qb-glass-strong border-r qb-border-default overflow-y-auto p-5 space-y-4">
+   119→   119→          <div className="flex items-center justify-between">
+   120→   120→            <div className="flex items-center gap-2">
+   121→   121→              <Layers className="w-4 h-4 text-blue-400" />
+   122→   122→              <span className="font-display font-bold text-sm text-white">Question Bank</span>
+   123→   123→            </div>
+   124→   124→            <Badge variant="blue" size="xs">{filteredQuestions.length}</Badge>
+   125→   125→          </div>
+   126→   126→
+   127→   127→          {/* Round selector — activates a round and filters questions */}
+   128→   128→          <div>
+   129→   129→            <div className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold mb-2">Select Round</div>
+   130→   130→            <div className="grid grid-cols-2 gap-1.5">
+   131→   131→              {ROUNDS.map(r => {
+   132→   132→                const isActive = activeRound === r.num
+   133→   133→                const count = state.questions.filter(q =>
+   134→   134→                  q.points >= r.pointRange[0] && q.points <= r.pointRange[1]
+   135→   135→                ).length
+   136→   136→                return (
+   137→   137→                  <button
+   138→   138→                    key={r.num}
+   139→   139→                    onClick={() => { sound.click(); emit.setRound(r.num) }}
+   140→   140→                    className="px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 text-left"
+   141→   141→                    style={{
+   142→   142→                      borderWidth: '1px',
+   143→   143→                      borderStyle: 'solid',
+   144→   144→                      borderColor: isActive ? r.color : 'rgba(148, 163, 184, 0.12)',
+   145→   145→                      color: isActive ? r.color : '#94A3B8',
+   146→   146→                      background: isActive ? `${r.color}1A` : 'transparent',
+   147→   147→                      boxShadow: isActive ? `0 0 12px ${r.color}30` : 'none',
+   148→   148→                    }}
+   149→   149→                  >
+   150→   150→                    <div className="font-bold leading-tight">{r.name}</div>
+   151→   151→                    <div className="text-[9px] opacity-70 mt-0.5">{r.subtitle} · {count} Q</div>
+   152→   152→                  </button>
+   153→   153→                )
+   154→   154→              })}
+   155→   155→            </div>
+   156→   156→          </div>
+   157→   157→
+   158→   158→          {/* Current round header */}
+   159→   159→          <div
+   160→   160→            className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2"
+   161→   161→            style={{
+   162→   162→              background: `${currentRoundDef.color}10`,
+   163→   163→              border: `1px solid ${currentRoundDef.color}30`,
+   164→   164→              color: currentRoundDef.color,
+   165→   165→            }}
+   166→   166→          >
+   167→   167→            <span className="w-2 h-2 rounded-full" style={{ background: currentRoundDef.color }} />
+   168→   168→            {currentRoundDef.name} — {currentRoundDef.subtitle}
+   169→   169→            <span className="ml-auto text-slate-500">{currentRoundDef.pointRange[0]}{currentRoundDef.pointRange[0] !== currentRoundDef.pointRange[1] ? `-${currentRoundDef.pointRange[1]}` : ''} pts</span>
+   170→   170→          </div>
+   171→   171→
+   172→   172→          {/* Round progress bar */}
+   173→   173→          <div className="flex items-center gap-2 text-[10px] text-slate-500">
+   174→   174→            <span className="text-emerald-400 font-semibold">{askedCount} asked</span>
+   175→   175→            <div className="flex-1 h-1.5 rounded-full bg-slate-700/50 overflow-hidden">
+   176→   176→              <div
+   177→   177→                className="h-full rounded-full transition-all duration-500"
+   178→   178→                style={{
+   179→   179→                  width: `${roundQuestions.length > 0 ? (askedCount / roundQuestions.length) * 100 : 0}%`,
+   180→   180→                  background: currentRoundDef.color,
+   181→   181→                }}
+   182→   182→              />
+   183→   183→            </div>
+   184→   184→            <span className="text-slate-400 font-semibold">{remainingCount} left</span>
+   185→   185→          </div>
+   186→   186→
+   187→   187→          {/* Search */}
+   188→   188→          <div className="relative group">
+   189→   189→            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 transition-colors group-focus-within:text-blue-400" />
+   190→   190→            <input
+   191→   191→              value={search}
+   192→   192→              onChange={(e) => setSearch(e.target.value)}
+   193→   193→              placeholder="Search questions…"
+   194→   194→              className="w-full pl-10 pr-3 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white placeholder:text-slate-500 transition-all duration-200 focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
+   195→   195→            />
+   196→   196→          </div>
+   197→   197→
+   198→   198→          {/* List */}
+   199→   199→          <div className="space-y-2">
+   200→   200→            {filteredQuestions.map((q, i) => {
+   201→   201→              const isSelected = selectedQuestion?.id === q.id
+   202→   202→              const isLive = liveQ?.id === q.id
+   203→   203→              const isUsed = q.used
+   204→   204→              return (
+   205→   205→                <button
+   206→   206→                  key={q.id}
+   207→   207→                  onClick={() => { sound.click(); setSelectedQuestion(q); setTimerDur(getTimerForQuestion(q)) }}
+   208→   208→                  className={`w-full text-left p-3.5 rounded-xl transition-all duration-200 animate-fade-in ${isUsed && !isLive ? 'opacity-50' : ''} group`}
+   209→   209→                  style={{
+   210→   210→                    animationDelay: `${i * 30}ms`,
+   211→   211→                    border: `1px solid ${isSelected ? '#3B82F6' : isUsed ? 'rgba(16, 185, 129, 0.2)' : 'rgba(148, 163, 184, 0.1)'}`,
+   212→   212→                    background: isSelected
+   213→   213→                      ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(34, 211, 238, 0.06))'
+   214→   214→                      : isUsed
+   215→   215→                      ? 'rgba(16, 185, 129, 0.04)'
+   216→   216→                      : 'rgba(15, 23, 42, 0.6)',
+   217→   217→                    boxShadow: isSelected ? '0 4px 20px rgba(59, 130, 246, 0.15)' : 'none',
+   218→   218→                  }}
+   219→   219→                  onMouseEnter={(e) => {
+   220→   220→                    if (!isSelected) e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.4)'
+   221→   221→                  }}
+   222→   222→                  onMouseLeave={(e) => {
+   223→   223→                    if (!isSelected) e.currentTarget.style.borderColor = isUsed ? 'rgba(16, 185, 129, 0.2)' : 'rgba(148, 163, 184, 0.1)'
+   224→   224→                  }}
+   225→   225→                >
+   226→   226→                  <div className="flex items-center justify-between mb-1.5">
+   227→   227→                    <span
+   228→   228→                      className="text-[10px] font-bold uppercase tracking-wider"
+   229→   229→                      style={{ color: q.categoryColor }}
+   230→   230→                    >
+   231→   231→                      {q.categoryName}
+   232→   232→                    </span>
+   233→   233→                    <div className="flex items-center gap-1.5">
+   234→   234→                      {/* ASKED badge — shown for used questions */}
+   235→   235→                      {isUsed && !isLive && (
+   236→   236→                        <span
+   237→   237→                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold"
+   238→   238→                          style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#34D399' }}
+   239→   239→                        >
+   240→   240→                          <CheckCircle2 className="w-2.5 h-2.5" /> ASKED
+   241→   241→                        </span>
+   242→   242→                      )}
+   243→   243→                      {/* LIVE badge — shown for the currently displayed question */}
+   244→   244→                      {isLive && (
+   245→   245→                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold text-emerald-300" style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+   246→   246→                          <Radio className="w-2.5 h-2.5" /> LIVE
+   247→   247→                        </span>
+   248→   248→                      )}
+   249→   249→                      {q.questionType === 'image' && (
+   250→   250→                        <span
+   251→   251→                          className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold"
+   252→   252→                          style={{ background: 'rgba(34, 211, 238, 0.15)', border: '1px solid rgba(34, 211, 238, 0.35)', color: '#22D3EE' }}
+   253→   253→                          title="Image identification"
+   254→   254→                        >
+   255→   255→                          IMG
+   256→   256→                        </span>
+   257→   257→                      )}
+   258→   258→                      {q.questionType === 'oral' && (
+   259→   259→                        <span
+   260→   260→                          className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold"
+   261→   261→                          style={{ background: 'rgba(139, 92, 246, 0.15)', border: '1px solid rgba(139, 92, 246, 0.35)', color: '#A78BFA' }}
+   262→   262→                          title="Oral question"
+   263→   263→                        >
+   264→   264→                          ORAL
+   265→   265→                        </span>
+   266→   266→                      )}
+   267→   267→                      <span className="text-[10px] text-slate-500 font-semibold">{q.points}pt</span>
+   268→   268→                    </div>
+   269→   269→                  </div>
+   270→   270→                  <div className={`text-xs leading-snug font-medium line-clamp-2 ${isUsed && !isLive ? 'text-slate-500 line-through' : 'text-slate-200'}`}>{q.text}</div>
+   271→   271→                </button>
+   272→   272→              )
+   273→   273→            })}
+   274→   274→            {filteredQuestions.length === 0 && (
+   275→   275→              <div className="text-center py-12">
+   276→   276→                <Layers className="w-10 h-10 mx-auto mb-3 text-slate-700" />
+   277→   277→                <p className="text-sm text-slate-500">No questions match.</p>
+   278→   278→              </div>
+   279→   279→            )}
+   280→   280→          </div>
+   281→   281→        </aside>
+   282→   282→
+   283→   283→        {/* Center: active question */}
+   284→   284→        <main className="overflow-y-auto p-6 flex flex-col gap-5">
+   285→   285→          {!selectedQuestion ? (
+   286→   286→            <EmptyActive />
+   287→   287→          ) : (
+   288→   288→            <>
+   289→   289→              {/* Preview vs Live status banner */}
+   290→   290→              <div
+   291→   291→                className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-xs font-semibold animate-fade-in"
+   292→   292→                style={{
+   293→   293→                  background: isSelectedLive ? 'rgba(16, 185, 129, 0.1)' : 'rgba(59, 130, 246, 0.08)',
+   294→   294→                  border: `1px solid ${isSelectedLive ? 'rgba(16, 185, 129, 0.3)' : 'rgba(59, 130, 246, 0.3)'}`,
+   295→   295→                  color: isSelectedLive ? '#34D399' : '#60A5FA',
+   296→   296→                }}
+   297→   297→              >
+   298→   298→                {isSelectedLive ? (
+   299→   299→                  <>
+   300→   300→                    <Radio className="w-4 h-4 animate-pulse" />
+   301→   301→                    <span className="uppercase tracking-wider">Live on Audience Display</span>
+   302→   302→                  </>
+   303→   303→                ) : (
+   304→   304→                  <>
+   305→   305→                    <Eye className="w-4 h-4" />
+   306→   306→                    <span>Preview only — click "Show Question" to broadcast to the Audience Screen</span>
+   307→   307→                  </>
+   308→   308→                )}
+   309→   309→              </div>
+   310→   310→
+   311→   311→              {/* Image identification phase banner */}
+   312→   312→              {state.imagePhaseActive && (
+   313→   313→                <div
+   314→   314→                  className="flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-semibold animate-fade-in flex-wrap"
+   315→   315→                  style={{
+   316→   316→                    background: 'rgba(34, 211, 238, 0.08)',
+   317→   317→                    border: '1px solid rgba(34, 211, 238, 0.35)',
+   318→   318→                    color: '#22D3EE',
+   319→   319→                  }}
+   320→   320→                >
+   321→   321→                  <span className="inline-flex items-center gap-2">
+   322→   322→                    <ImageIcon className="w-4 h-4 flex-shrink-0" />
+   323→   323→                    <span>📸 Image identification phase — {imagePhaseRemaining}s remaining. Choices will appear automatically.</span>
+   324→   324→                  </span>
+   325→   325→                  <div className="flex-1" />
+   326→   326→                  <PremiumButton
+   327→   327→                    variant="secondary"
+   328→   328→                    size="sm"
+   329→   329→                    icon={FastForward}
+   330→   330→                    onClick={() => { sound.click(); emit.skipImagePhase() }}
+   331→   331→                  >
+   332→   332→                    Skip Image Phase
+   333→   333→                  </PremiumButton>
+   334→   334→                </div>
+   335→   335→              )}
+   336→   336→
+   337→   337→              <ActiveQuestion q={selectedQuestion} answerRevealed={state.answerRevealed} />
+   338→   338→
+   339→   339→              {/* Controls */}
+   340→   340→              <div className="flex flex-wrap gap-2.5">
+   341→   341→                <PremiumButton
+   342→   342→                  variant={isSelectedLive ? 'secondary' : 'primary'}
+   343→   343→                  icon={Eye}
+   344→   344→                  onClick={() => { sound.whoosh(); emit.showQuestion(selectedQuestion) }}
+   345→   345→                >
+   346→   346→                  {isSelectedLive ? 'Re-show Question' : 'Show Question'}
+   347→   347→                </PremiumButton>
+   348→   348→                <PremiumButton variant="cyan" icon={Play} onClick={() => { sound.tick(); emit.startTimer(timerDur) }}>
+   349→   349→                  Start Timer
+   350→   350→                </PremiumButton>
+   351→   351→                <PremiumButton variant="secondary" icon={Pause} onClick={() => emit.pauseTimer()}>Pause</PremiumButton>
+   352→   352→                <PremiumButton variant="secondary" icon={Square} onClick={() => emit.stopTimer()}>Stop</PremiumButton>
+   353→   353→                <PremiumButton variant="success" icon={CheckCircle2} onClick={() => emit.revealAnswer()}>
+   354→   354→                  Reveal Answer
+   355→   355→                </PremiumButton>
+   356→   356→                <PremiumButton variant="ghost" icon={Eraser} onClick={() => emit.clearDisplay()}>Clear</PremiumButton>
+   357→   357→              </div>
+   358→   358→
+   359→   359→              {/* Timer status */}
+   360→   360→              <div className="flex items-center gap-3 px-5 py-4 rounded-2xl qb-glass">
+   361→   361→                <div
+   362→   362→                  className="w-10 h-10 rounded-xl flex items-center justify-center"
+   363→   363→                  style={{
+   364→   364→                    background: state.timerRunning ? 'rgba(59, 130, 246, 0.15)' : 'rgba(148, 163, 184, 0.08)',
+   365→   365→                    border: `1px solid ${state.timerRunning ? 'rgba(59, 130, 246, 0.3)' : 'rgba(148, 163, 184, 0.15)'}`,
+   366→   366→                  }}
+   367→   367→                >
+   368→   368→                  <Clock className="w-5 h-5" style={{ color: state.timerRunning ? '#60A5FA' : '#64748B' }} />
+   369→   369→                </div>
+   370→   370→                <div>
+   371→   371→                  <div className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">Timer</div>
+   372→   372→                  <div className="flex items-baseline gap-2">
+   373→   373→                    <span
+   374→   374→                      className="font-display font-black text-2xl"
+   375→   375→                      style={{ color: state.timerRunning ? '#60A5FA' : 'var(--qb-muted)' }}
+   376→   376→                    >
+   377→   377→                      {state.timerRemaining}s
+   378→   378→                    </span>
+   379→   379→                    <span className="text-xs text-slate-500">/ {state.timerDuration}s</span>
+   380→   380→                  </div>
+   381→   381→                </div>
+   382→   382→                <div className="flex-1" />
+   383→   383→                {state.timerRunning ? (
+   384→   384→                  <Badge variant="blue" dot pulse>Running</Badge>
+   385→   385→                ) : state.timerRemaining > 0 ? (
+   386→   386→                  <Badge variant="amber">Paused</Badge>
+   387→   387→                ) : (
+   388→   388→                  <Badge variant="slate">Idle</Badge>
+   389→   389→                )}
+   390→   390→              </div>
+   391→   391→
+   392→   392→              {/* Buzzed contestant */}
+   393→   393→              {buzzedP && (
+   394→   394→                <div
+   395→   395→                  className="p-4 rounded-2xl border-2 animate-pulse-border"
+   396→   396→                  style={{
+   397→   397→                    borderColor: buzzedP.color,
+   398→   398→                    background: `${buzzedP.color}10`,
+   399→   399→                    boxShadow: `0 0 30px ${buzzedP.color}40`,
+   400→   400→                  }}
+   401→   401→                >
+   402→   402→                  <div className="text-[10px] uppercase tracking-widest text-slate-400 font-semibold mb-1.5">
+   403→   403→                    Currently Answering
+   404→   404→                  </div>
+   405→   405→                  <div className="flex items-center gap-3">
+   406→   406→                    <div className="w-3 h-3 rounded-full" style={{ background: buzzedP.color, boxShadow: `0 0 12px ${buzzedP.color}` }} />
+   407→   407→                    <span className="font-bold text-lg" style={{ color: buzzedP.color }}>{buzzedP.name}</span>
+   408→   408→                    <div className="flex-1" />
+   409→   409→                    <span className="text-xs text-slate-400">Use Moderator panel to score</span>
+   410→   410→                  </div>
+   411→   411→                </div>
+   412→   412→              )}
+   413→   413→
+   414→   414→              {/* Quick round/scoreboard actions */}
+   415→   415→              <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t qb-border-default">
+   416→   416→                <ToggleSwitch
+   417→   417→                  checked={state.displayMode === 'scoreboard'}
+   418→   418→                  onChange={(v) => {
+   419→   419→                    if (v) emit.showScoreboard()
+   420→   420→                    else emit.showIdle()
+   421→   421→                  }}
+   422→   422→                  label="Scoreboard"
+   423→   423→                  icon={Trophy}
+   424→   424→                  activeColor="amber"
+   425→   425→                />
+   426→   426→                <ToggleSwitch
+   427→   427→                  checked={state.displayMode === 'winner'}
+   428→   428→                  onChange={(v) => {
+   429→   429→                    if (v) {
+   430→   430→                      const winner = [...state.participants].sort((a, b) => b.score - a.score)[0]
+   431→   431→                      if (winner) emit.declareWinner(winner)
+   432→   432→                    } else {
+   433→   433→                      emit.showIdle()
+   434→   434→                    }
+   435→   435→                  }}
+   436→   436→                  label="Declare Winner"
+   437→   437→                  icon={Crown}
+   438→   438→                  activeColor="purple"
+   439→   439→                />
+   440→   440→                <PremiumButton variant="ghost" icon={Tv} onClick={() => emit.showIdle()}>Back to Idle</PremiumButton>
+   441→   441→              </div>
+   442→   442→            </>
+   443→   443→          )}
+   444→   444→        </main>
+   445→   445→
+   446→   446→        {/* Right: school standings */}
+   447→   447→        <aside className="qb-glass-strong border-l qb-border-default overflow-y-auto p-5 flex flex-col">
+   448→   448→          <div className="flex items-center justify-between mb-4">
+   449→   449→            <div className="flex items-center gap-2">
+   450→   450→              <Trophy className="w-4 h-4 text-amber-400" />
+   451→   451→              <span className="font-display font-bold text-sm text-white">School Standings</span>
+   452→   452→            </div>
+   453→   453→            <Badge variant="amber" size="xs">{groupBySchool(state.participants).length}</Badge>
+   454→   454→          </div>
+   455→   455→          <div className="space-y-2 flex-1">
+   456→   456→            {groupBySchool(state.participants).map((s, i) => {
+   457→   457→              const medalColor = i === 0 ? '#F59E0B' : i === 1 ? '#CBD5E1' : i === 2 ? '#D97706' : null
+   458→   458→              return (
+   459→   459→                <div
+   460→   460→                  key={s.schoolName}
+   461→   461→                  className="p-3 rounded-xl border transition-all duration-300 animate-fade-in"
+   462→   462→                  style={{
+   463→   463→                    borderColor: medalColor ? `${medalColor}40` : 'rgba(148, 163, 184, 0.1)',
+   464→   464→                    background: 'rgba(15, 23, 42, 0.6)',
+   465→   465→                  }}
+   466→   466→                >
+   467→   467→                  <div className="flex items-center gap-2.5 mb-1.5">
+   468→   468→                    <span
+   469→   469→                      className="font-display font-bold text-sm w-6 text-center"
+   470→   470→                      style={{ color: medalColor || 'var(--qb-muted)' }}
+   471→   471→                    >
+   472→   472→                      {i + 1}
+   473→   473→                    </span>
+   474→   474→                    <div className="w-2.5 h-2.5 rounded-full" style={{ background: s.color, boxShadow: `0 0 8px ${s.color}80` }} />
+   475→   475→                    <span className="text-sm font-semibold flex-1 truncate text-slate-100">{s.schoolName}</span>
+   476→   476→                  </div>
+   477→   477→                  <div className="flex items-center justify-between pl-8">
+   478→   478→                    <span className="text-[9px] text-slate-500 truncate">{s.students.map(st => st.name).join(', ')}</span>
+   479→   479→                    <span className="font-display font-black text-lg flex-shrink-0 ml-2" style={{ color: s.color }}>{s.score}</span>
+   480→   480→                  </div>
+   481→   481→                </div>
+   482→   482→              )
+   483→   483→            })}
+   484→   484→          </div>
+   485→   485→
+   486→   486→          {/* Scoreboard + Declare Winner toggles (same as Moderator) */}
+   487→   487→          <div className="pt-3 mt-3 border-t qb-border-default space-y-2">
+   488→   488→            <ToggleSwitch
+   489→   489→              checked={state.displayMode === 'scoreboard'}
+   490→   490→              onChange={(v) => { if (v) emit.showScoreboard(); else emit.showIdle() }}
+   491→   491→              label="Scoreboard"
+   492→   492→              icon={Trophy}
+   493→   493→              activeColor="amber"
+   494→   494→              size="sm"
+   495→   495→            />
+   496→   496→            <ToggleSwitch
+   497→   497→              checked={state.displayMode === 'winner'}
+   498→   498→              onChange={(v) => {
+   499→   499→                if (v) {
+   500→   500→                  const schools = groupBySchool(state.participants)
+   501→   501→                  if (schools[0]) emit.declareWinner(schools[0].students[0])
+   502→   502→                } else {
+   503→   503→                  emit.showIdle()
+   504→   504→                }
+   505→   505→              }}
+   506→   506→              label="Declare Winner"
+   507→   507→              icon={Crown}
+   508→   508→              activeColor="purple"
+   509→   509→              size="sm"
+   510→   510→            />
+   511→   511→          </div>
+   512→   512→        </aside>
+   513→   513→      </div>
+   514→   514→    </div>
+   515→   515→  )
+   516→   516→}
+   517→   517→
+   518→   518→/* ============================================================
+   519→   519→   HEADER — floating top navigation
+   520→   520→   ============================================================ */
+   521→   521→function Header({
+   522→   522→  connected, reconnecting, lastConnected, round, timerDur, onTimerDur, onExit,
+   523→   523→}: {
+   524→   524→  connected: boolean
+   525→   525→  reconnecting?: boolean
+   526→   526→  lastConnected?: Date | null
+   527→   527→  round: number
+   528→   528→  timerDur: number
+   529→   529→  onTimerDur: (n: number) => void
+   530→   530→  onExit: () => void
+   531→   531→}) {
+   532→   532→  return (
+   533→   533→    <header className="qb-glass-strong border-b qb-border-default px-5 py-3 flex items-center gap-4 flex-shrink-0 relative z-20">
+   534→   534→      <ExitButton onExit={onExit} />
+   535→   535→      <div className="flex items-center gap-2.5">
+   536→   536→        <div className="w-8 h-8 rounded-xl qb-grad-blue flex items-center justify-center shadow-lg shadow-blue-500/25">
+   537→   537→          <Zap className="w-4 h-4 text-white" />
+   538→   538→        </div>
+   539→   539→        <div>
+   540→   540→          <div className="font-display font-bold text-sm text-white leading-tight">Host Panel</div>
+   541→   541→          <div className="text-[10px] text-slate-500 uppercase tracking-widest">Game Control</div>
+   542→   542→        </div>
+   543→   543→      </div>
+   544→   544→      <div className="h-8 w-px bg-slate-700/50 mx-1" />
+   545→   545→      <Badge variant="blue" size="sm" dot>
+   546→   546→        <Layers className="w-3 h-3" /> Round {round}
+   547→   547→      </Badge>
+   548→   548→      <div className="flex-1" />
+   549→   549→      <div className="hidden md:flex items-center gap-2 text-xs">
+   550→   550→        <span className="text-slate-500 font-medium">Timer:</span>
+   551→   551→        <select
+   552→   552→          value={timerDur}
+   553→   553→          onChange={(e) => onTimerDur(parseInt(e.target.value))}
+   554→   554→          className="px-3 py-1.5 rounded-lg qb-bg-card border qb-border-default text-xs font-semibold text-white cursor-pointer hover:border-blue-400/40 transition-colors focus:outline-none focus:border-blue-400/50"
+   555→   555→        >
+   556→   556→          {TIMER_OPTIONS.map(t => <option key={t} value={t}>{t}s</option>)}
+   557→   557→        </select>
+   558→   558→      </div>
+   559→   559→      <div className="h-8 w-px bg-slate-700/50 mx-1 hidden md:block" />
+   560→   560→      <ConnectionBadge connected={connected} reconnecting={reconnecting} lastConnected={lastConnected} />
+   561→   561→    </header>
+   562→   562→  )
+   563→   563→}
+   564→   564→
+   565→   565→function EmptyActive() {
+   566→   566→  return (
+   567→   567→    <div className="flex-1 flex flex-col items-center justify-center text-center py-20 animate-fade-in">
+   568→   568→      <div className="w-20 h-20 rounded-3xl qb-glass flex items-center justify-center mb-5">
+   569→   569→        <Eye className="w-10 h-10 text-slate-600" />
+   570→   570→      </div>
+   571→   571→      <p className="text-lg font-bold text-white mb-1.5">Select a question from the bank</p>
+   572→   572→      <p className="text-sm text-slate-400 max-w-sm">
+   573→   573→        Click any question to preview it here. Then use "Show Question" to broadcast it to the Audience Screen.
+   574→   574→      </p>
+   575→   575→    </div>
+   576→   576→  )
+   577→   577→}
+   578→   578→
+   579→   579→function ActiveQuestion({ q, answerRevealed }: { q: Question; answerRevealed: boolean }) {
+   580→   580→  const isOral = q.questionType === 'oral'
+   581→   581→  const isImage = q.questionType === 'image'
+   582→   582→
+   583→   583→  return (
+   584→   584→    <div className="qb-glass rounded-2xl p-5 animate-card-reveal relative overflow-hidden">
+   585→   585→      {/* Glow accent */}
+   586→   586→      <div
+   587→   587→        className="absolute -top-16 -right-16 w-48 h-48 rounded-full blur-3xl opacity-20"
+   588→   588→        style={{ background: q.categoryColor }}
+   589→   589→      />
+   590→   590→      <div className="relative">
+   591→   591→        <div className="flex items-center gap-3 mb-5 flex-wrap">
+   592→   592→          <span
+   593→   593→            className="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest"
+   594→   594→            style={{
+   595→   595→              background: `${q.categoryColor}15`,
+   596→   596→              color: q.categoryColor,
+   597→   597→              border: `1px solid ${q.categoryColor}40`,
+   598→   598→            }}
+   599→   599→          >
+   600→   600→            {q.categoryName}
+   601→   601→          </span>
+   602→   602→          <Badge variant="amber" size="sm">{q.points} points</Badge>
+   603→   603→          {isImage && (
+   604→   604→            <Badge variant="cyan" size="sm">
+   605→   605→              <ImageIcon className="w-3 h-3" /> Image ID
+   606→   606→            </Badge>
+   607→   607→          )}
+   608→   608→          {isOral && (
+   609→   609→            <Badge variant="purple" size="sm">
+   610→   610→              <Mic className="w-3 h-3" /> Oral
+   611→   611→            </Badge>
+   612→   612→          )}
+   613→   613→        </div>
+   614→   614→        <h2 className="text-lg md:text-xl font-bold mb-1.5 text-white leading-snug">{q.text}</h2>
+   615→   615→        {q.tagalog && (
+   616→   616→          <div className="text-sm md:text-base italic text-slate-400 mb-4 mt-1">
+   617→   617→            <span className="font-semibold not-italic">Tagalog:</span> {q.tagalog}
+   618→   618→          </div>
+   619→   619→        )}
+   620→   620→
+   621→   621→        {/* Image preview for image identification questions */}
+   622→   622→        {isImage && q.imageUrl && (
+   623→   623→          <div className="mb-4 flex justify-center">
+   624→   624→            <img
+   625→   625→              src={q.imageUrl}
+   626→   626→              alt="Question"
+   627→   627→              className="rounded-xl max-h-44 object-contain"
+   628→   628→              style={{ border: '1px solid rgba(148, 163, 184, 0.15)' }}
+   629→   629→              onError={(e) => {
+   630→   630→                (e.target as HTMLImageElement).style.display = 'none'
+   631→   631→              }}
+   632→   632→            />
+   633→   633→          </div>
+   634→   634→        )}
+   635→   635→
+   636→   636→        {isOral ? (
+   637→   637→          <div className="space-y-3">
+   638→   638→            {/* Oral question — show correct answer text after reveal */}
+   639→   639→            <div
+   640→   640→              className="p-4 rounded-xl"
+   641→   641→              style={{
+   642→   642→                background: answerRevealed ? 'rgba(16, 185, 129, 0.08)' : 'rgba(139, 92, 246, 0.06)',
+   643→   643→                border: `1px solid ${answerRevealed ? 'rgba(16, 185, 129, 0.3)' : 'rgba(139, 92, 246, 0.25)'}`,
+   644→   644→              }}
+   645→   645→            >
+   646→   646→              <div className="flex items-center gap-2 mb-1.5">
+   647→   647→                <Mic className="w-4 h-4 text-purple-300 flex-shrink-0" />
+   648→   648→                <span className="text-xs font-bold uppercase tracking-widest text-purple-300">
+   649→   649→                  {answerRevealed ? 'Correct Answer:' : '🎤 Oral Question — awaiting reveal'}
+   650→   650→                </span>
+   651→   651→              </div>
+   652→   652→              {answerRevealed ? (
+   653→   653→                <div className="text-base font-bold text-emerald-300">
+   654→   654→                  {q.answerText || <span className="italic text-slate-500 font-normal">No answer text provided</span>}
+   655→   655→                </div>
+   656→   656→              ) : (
+   657→   657→                <div className="text-sm text-slate-400">
+   658→   658→                  The correct answer will be shown here once revealed.
+   659→   659→                </div>
+   660→   660→              )}
+   661→   661→            </div>
+   662→   662→
+   663→   663→            {/* Explanation after reveal */}
+   664→   664→            {answerRevealed && q.explanation && (
+   665→   665→              <div
+   666→   666→                className="p-3.5 rounded-xl flex items-start gap-2.5 animate-fade-in"
+   667→   667→                style={{
+   668→   668→                  background: 'rgba(245, 158, 11, 0.06)',
+   669→   669→                  border: '1px solid rgba(245, 158, 11, 0.2)',
+   670→   670→                }}
+   671→   671→              >
+   672→   672→                <Lightbulb className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+   673→   673→                <div>
+   674→   674→                  <div className="text-xs text-amber-300 font-bold uppercase tracking-widest mb-0.5">Explanation:</div>
+   675→   675→                  <div className="text-sm text-amber-100/90">{q.explanation}</div>
+   676→   676→                </div>
+   677→   677→              </div>
+   678→   678→            )}
+   679→   679→          </div>
+   680→   680→        ) : (
+   681→   681→          <>
+   682→   682→            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-4">
+   683→   683→              {q.options.map((opt, i) => {
+   684→   684→                const isCorrect = i === q.correctAnswer
+   685→   685→                const revealed = answerRevealed && isCorrect
+   686→   686→                return (
+   687→   687→                  <div
+   688→   688→                    key={i}
+   689→   689→                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg border text-sm font-medium transition-all duration-300"
+   690→   690→                    style={{
+   691→   691→                      borderColor: revealed ? '#10B981' : 'rgba(148, 163, 184, 0.12)',
+   692→   692→                      background: revealed ? 'rgba(16, 185, 129, 0.08)' : 'rgba(15, 23, 42, 0.5)',
+   693→   693→                      boxShadow: revealed ? '0 0 24px rgba(16, 185, 129, 0.2)' : 'none',
+   694→   694→                    }}
+   695→   695→                  >
+   696→   696→                    <span
+   697→   697→                      className="w-8 h-8 rounded-lg flex items-center justify-center font-display font-bold text-xs"
+   698→   698→                      style={{
+   699→   699→                        background: revealed ? 'rgba(16, 185, 129, 0.15)' : 'rgba(148, 163, 184, 0.08)',
+   700→   700→                        color: revealed ? '#34D399' : '#94A3B8',
+   701→   701→                        border: `1px solid ${revealed ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.15)'}`,
+   702→   702→                      }}
+   703→   703→                    >
+   704→   704→                      {OPTION_LETTERS[i]}
+   705→   705→                    </span>
+   706→   706→                    <span className="flex-1 text-slate-100">{opt.text}</span>
+   707→   707→                    {isCorrect && answerRevealed && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+   708→   708→                  </div>
+   709→   709→                )
+   710→   710→              })}
+   711→   711→            </div>
+   712→   712→            <div
+   713→   713→              className="p-4 rounded-xl"
+   714→   714→              style={{
+   715→   715→                background: 'rgba(16, 185, 129, 0.06)',
+   716→   716→                border: '1px solid rgba(16, 185, 129, 0.2)',
+   717→   717→              }}
+   718→   718→            >
+   719→   719→              <div className="flex items-center gap-2">
+   720→   720→                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+   721→   721→                <span className="text-xs text-emerald-300 font-bold uppercase tracking-widest">Correct Answer:</span>
+   722→   722→                <span className="text-sm font-bold text-emerald-300">
+   723→   723→                  {OPTION_LETTERS[q.correctAnswer]}: {q.options[q.correctAnswer]?.text}
+   724→   724→                </span>
+   725→   725→              </div>
+   726→   726→            </div>
+   727→   727→
+   728→   728→            {/* Explanation after reveal */}
+   729→   729→            {answerRevealed && q.explanation && (
+   730→   730→              <div
+   731→   731→                className="mt-3 p-3.5 rounded-xl flex items-start gap-2.5 animate-fade-in"
+   732→   732→                style={{
+   733→   733→                  background: 'rgba(245, 158, 11, 0.06)',
+   734→   734→                  border: '1px solid rgba(245, 158, 11, 0.2)',
+   735→   735→                }}
+   736→   736→              >
+   737→   737→                <Lightbulb className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+   738→   738→                <div>
+   739→   739→                  <div className="text-xs text-amber-300 font-bold uppercase tracking-widest mb-0.5">Explanation:</div>
+   740→   740→                  <div className="text-sm text-amber-100/90">{q.explanation}</div>
+   741→   741→                </div>
+   742→   742→              </div>
+   743→   743→            )}
+   744→   744→          </>
+   745→   745→        )}
+   746→   746→      </div>
+   747→   747→    </div>
+   748→   748→  )
+   749→   749→}
+   750→   750→

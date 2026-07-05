@@ -1,0 +1,602 @@
+   500→      const method = id ? 'PUT' : 'POST'
+   501→      const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+   502→      if (!r.ok) throw new Error()
+   503→      notify(id ? 'Category updated' : 'Category created', 'success')
+   504→      setEditing(null); setCreating(false)
+   505→      // Refresh page-level state by reloading (simple, reliable)
+   506→      window.location.reload()
+   507→    } catch { notify('Failed to save category', 'error') }
+   508→  }
+   509→
+   510→  const del = async (id: string) => {
+   511→    if (!confirm('Delete this category and all its questions?')) return
+   512→    try {
+   513→      await fetch(`/api/categories/${id}`, { method: 'DELETE' })
+   514→      notify('Category deleted', 'info')
+   515→      window.location.reload()
+   516→    } catch { notify('Failed to delete', 'error') }
+   517→  }
+   518→
+   519→  return (
+   520→    <div className="space-y-6 max-w-7xl">
+   521→      <SectionHeader
+   522→        title="Categories"
+   523→        subtitle="Organise questions into thematic categories."
+   524→        action={<PremiumButton variant="primary" icon={Plus} onClick={() => setCreating(true)}>New Category</PremiumButton>}
+   525→      />
+   526→
+   527→      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+   528→        {state.categories.map((c, i) => {
+   529→          const count = state.questions.filter(q => q.categoryId === c.id).length
+   530→          return (
+   531→            <GlassCard
+   532→              key={c.id}
+   533→              hover
+   534→              className="p-5 animate-fade-in"
+   535→              style={{ animationDelay: `${i * 40}ms` }}
+   536→            >
+   537→              <div className="flex items-start justify-between mb-3">
+   538→                <div
+   539→                  className="w-11 h-11 rounded-xl flex items-center justify-center"
+   540→                  style={{
+   541→                    background: `${c.color}15`,
+   542→                    border: `1px solid ${c.color}40`,
+   543→                    boxShadow: `0 0 20px ${c.color}20`,
+   544→                  }}
+   545→                >
+   546→                  <Layers className="w-5 h-5" style={{ color: c.color }} />
+   547→                </div>
+   548→                <div className="flex gap-1">
+   549→                  <button
+   550→                    onClick={() => { sound.click(); setEditing(c) }}
+   551→                    className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-blue-300 hover:bg-blue-500/10 transition-all"
+   552→                  >
+   553→                    <Pencil className="w-3.5 h-3.5" />
+   554→                  </button>
+   555→                  <button
+   556→                    onClick={() => del(c.id)}
+   557→                    className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-red-300 hover:bg-red-500/10 transition-all"
+   558→                  >
+   559→                    <Trash2 className="w-3.5 h-3.5" />
+   560→                  </button>
+   561→                </div>
+   562→              </div>
+   563→              <h3 className="font-display font-bold text-base mb-1.5" style={{ color: c.color }}>{c.name}</h3>
+   564→              <div className="flex items-center gap-2">
+   565→                <Badge variant="slate" size="xs">{count} question{count !== 1 ? 's' : ''}</Badge>
+   566→              </div>
+   567→              {c.description && (
+   568→                <p className="text-xs text-slate-400 mt-3 line-clamp-2 leading-relaxed">{c.description}</p>
+   569→              )}
+   570→            </GlassCard>
+   571→          )
+   572→        })}
+   573→        {state.categories.length === 0 && (
+   574→          <GlassCard className="col-span-full text-center py-16 animate-fade-in">
+   575→            <Layers className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+   576→            <div className="text-slate-400 text-sm">No categories yet. Create one to get started.</div>
+   577→          </GlassCard>
+   578→        )}
+   579→      </div>
+   580→
+   581→      {(editing || creating) && (
+   582→        <CategoryModal
+   583→          initial={editing}
+   584→          onClose={() => { setEditing(null); setCreating(false) }}
+   585→          onSave={save}
+   586→        />
+   587→      )}
+   588→    </div>
+   589→  )
+   590→}
+   591→
+   592→function CategoryModal({ initial, onClose, onSave }: {
+   593→  initial: Category | null
+   594→  onClose: () => void
+   595→  onSave: (data: { name: string; color: string; description?: string }, id?: string) => void
+   596→}) {
+   597→  const [name, setName] = useState(initial?.name || '')
+   598→  const [color, setColor] = useState(initial?.color || '#FFD700')
+   599→  const [description, setDescription] = useState(initial?.description || '')
+   600→
+   601→  return (
+   602→    <ModalShell
+   603→      title={initial ? 'Edit Category' : 'New Category'}
+   604→      icon={Layers}
+   605→      onClose={onClose}
+   606→      onSave={() => onSave({ name, color, description }, initial?.id)}
+   607→      saveLabel={initial ? 'Save Changes' : 'Create Category'}
+   608→    >
+   609→      <FieldLabel>Name</FieldLabel>
+   610→      <PremiumInput value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="e.g. Science, History, Sports…" />
+   611→
+   612→      <FieldLabel>Color</FieldLabel>
+   613→      <div className="flex gap-2 flex-wrap">
+   614→        {CONTESTANT_COLORS.concat(['#FFD700', '#00E5FF', '#00FF88', '#FF6B35', '#BD93F9']).map(c => (
+   615→          <button
+   616→            key={c}
+   617→            onClick={() => setColor(c)}
+   618→            type="button"
+   619→            className="w-8 h-8 rounded-lg transition-transform hover:scale-110"
+   620→            style={{
+   621→              background: c,
+   622→              border: color === c ? '2px solid #fff' : '2px solid transparent',
+   623→              boxShadow: color === c ? `0 0 16px ${c}80` : 'none',
+   624→            }}
+   625→          />
+   626→        ))}
+   627→      </div>
+   628→
+   629→      <FieldLabel>Description (optional)</FieldLabel>
+   630→      <PremiumTextarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Brief description of this category…" />
+   631→    </ModalShell>
+   632→  )
+   633→}
+   634→
+   635→/* ============================================================
+   636→   QUESTIONS TAB
+   637→   ============================================================ */
+   638→function QuestionsTab({ notify }: { notify: (m: string, t?: any) => void }) {
+   639→  const { state } = useQuizState()
+   640→  const [filter, setFilter] = useState('')
+   641→  const [catFilter, setCatFilter] = useState('')
+   642→  const [diffFilter, setDiffFilter] = useState('')
+   643→  const [typeFilter, setTypeFilter] = useState('')
+   644→  const [editing, setEditing] = useState<Question | null>(null)
+   645→  const [creating, setCreating] = useState(false)
+   646→
+   647→  const filtered = state.questions.filter(q => {
+   648→    if (catFilter && q.categoryId !== catFilter) return false
+   649→    if (diffFilter && q.difficulty !== diffFilter) return false
+   650→    if (typeFilter && q.questionType !== typeFilter) return false
+   651→    if (filter && !q.text.toLowerCase().includes(filter.toLowerCase())) return false
+   652→    return true
+   653→  })
+   654→
+   655→  const save = async (data: any, id?: string) => {
+   656→    try {
+   657→      const url = id ? `/api/questions/${id}` : '/api/questions'
+   658→      const method = id ? 'PUT' : 'POST'
+   659→      const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+   660→      if (!r.ok) throw new Error()
+   661→      notify(id ? 'Question updated' : 'Question created', 'success')
+   662→      setEditing(null); setCreating(false)
+   663→      window.location.reload()
+   664→    } catch { notify('Failed to save question', 'error') }
+   665→  }
+   666→
+   667→  const del = async (id: string) => {
+   668→    if (!confirm('Delete this question?')) return
+   669→    try {
+   670→      await fetch(`/api/questions/${id}`, { method: 'DELETE' })
+   671→      notify('Question deleted', 'info')
+   672→      window.location.reload()
+   673→    } catch { notify('Failed to delete', 'error') }
+   674→  }
+   675→
+   676→  return (
+   677→    <div className="space-y-6 max-w-7xl">
+   678→      <SectionHeader
+   679→        title="Questions"
+   680→        subtitle="Create, edit and assign questions to categories."
+   681→        action={<PremiumButton variant="primary" icon={Plus} onClick={() => setCreating(true)}>New Question</PremiumButton>}
+   682→      />
+   683→
+   684→      {/* Filter row */}
+   685→      <GlassCard className="p-4 animate-fade-in">
+   686→        <div className="flex gap-3 flex-wrap items-center">
+   687→          <div className="relative flex-1 min-w-[220px] group">
+   688→            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 transition-colors group-focus-within:text-blue-400" />
+   689→            <input
+   690→              value={filter}
+   691→              onChange={(e) => setFilter(e.target.value)}
+   692→              placeholder="Search questions..."
+   693→              className="w-full pl-10 pr-3 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white placeholder:text-slate-500 focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all"
+   694→            />
+   695→          </div>
+   696→          {/* Category filter */}
+   697→          <div className="relative">
+   698→            <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+   699→            <select
+   700→              value={catFilter}
+   701→              onChange={(e) => setCatFilter(e.target.value)}
+   702→              className="pl-10 pr-8 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all appearance-none cursor-pointer min-w-[160px]"
+   703→            >
+   704→              <option value="">All categories</option>
+   705→              {state.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+   706→            </select>
+   707→          </div>
+   708→          {/* Difficulty filter */}
+   709→          <div className="relative">
+   710→            <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+   711→            <select
+   712→              value={diffFilter}
+   713→              onChange={(e) => setDiffFilter(e.target.value)}
+   714→              className="pl-10 pr-8 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all appearance-none cursor-pointer min-w-[150px]"
+   715→            >
+   716→              <option value="">All difficulties</option>
+   717→              <option value="easy">Easy (25-50pts)</option>
+   718→              <option value="average">Average (75-100pts)</option>
+   719→              <option value="difficult">Difficult (150pts)</option>
+   720→            </select>
+   721→          </div>
+   722→          {/* Type filter */}
+   723→          <div className="relative">
+   724→            <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 pointer-events-none" />
+   725→            <select
+   726→              value={typeFilter}
+   727→              onChange={(e) => setTypeFilter(e.target.value)}
+   728→              className="pl-10 pr-8 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all appearance-none cursor-pointer min-w-[130px]"
+   729→            >
+   730→              <option value="">All types</option>
+   731→              <option value="text">Text (MC)</option>
+   732→              <option value="image">Image ID</option>
+   733→              <option value="oral">Oral</option>
+   734→            </select>
+   735→          </div>
+   736→          <Badge variant="blue" size="sm">{filtered.length} shown</Badge>
+   737→        </div>
+   738→      </GlassCard>
+   739→
+   740→      {/* Question list */}
+   741→      <div className="space-y-2.5">
+   742→        {filtered.map((q, i) => (
+   743→          <GlassCard
+   744→            key={q.id}
+   745→            hover
+   746→            className="p-4 animate-fade-in"
+   747→            style={{ animationDelay: `${Math.min(i * 30, 400)}ms` }}
+   748→          >
+   749→            <div className="flex items-start gap-3">
+   750→              <div
+   751→                className="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider flex-shrink-0"
+   752→                style={{
+   753→                  background: `${q.categoryColor}15`,
+   754→                  color: q.categoryColor,
+   755→                  border: `1px solid ${q.categoryColor}40`,
+   756→                }}
+   757→              >
+   758→                {q.categoryName}
+   759→              </div>
+   760→
+   761→              <div className="flex-1 min-w-0">
+   762→                <div className="text-sm font-medium text-white mb-2 leading-snug">{q.text}</div>
+   763→                <div className="flex flex-wrap gap-2 items-center">
+   764→                  {q.difficulty && (
+   765→                    <Badge variant={q.difficulty === 'easy' ? 'emerald' : q.difficulty === 'average' ? 'amber' : 'red'} size="xs">
+   766→                      {q.difficulty}
+   767→                    </Badge>
+   768→                  )}
+   769→                  {q.questionType === 'image' && <Badge variant="cyan" size="xs">IMG</Badge>}
+   770→                  {q.questionType === 'oral' && <Badge variant="purple" size="xs">ORAL</Badge>}
+   771→                  <Badge variant="emerald" size="xs">
+   772→                    <span className="opacity-70">Correct:</span>
+   773→                    <span className="font-bold ml-1">{q.questionType === 'oral' ? '—' : OPTION_LETTERS[q.correctAnswer]}</span>
+   774→                  </Badge>
+   775→                  <Badge variant="amber" size="xs">{q.points} pts</Badge>
+   776→                  {q.used && (
+   777→                    <Badge variant="cyan" size="xs" dot>used</Badge>
+   778→                  )}
+   779→                </div>
+   780→              </div>
+   781→
+   782→              <div className="flex gap-1 flex-shrink-0">
+   783→                <button
+   784→                  onClick={() => { sound.click(); setEditing(q) }}
+   785→                  className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-blue-300 hover:bg-blue-500/10 transition-all"
+   786→                >
+   787→                  <Pencil className="w-3.5 h-3.5" />
+   788→                </button>
+   789→                <button
+   790→                  onClick={() => del(q.id)}
+   791→                  className="qb-ripple p-2 rounded-lg text-slate-500 hover:text-red-300 hover:bg-red-500/10 transition-all"
+   792→                >
+   793→                  <Trash2 className="w-3.5 h-3.5" />
+   794→                </button>
+   795→              </div>
+   796→            </div>
+   797→          </GlassCard>
+   798→        ))}
+   799→        {filtered.length === 0 && (
+   800→          <GlassCard className="text-center py-16 animate-fade-in">
+   801→            <FileQuestion className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+   802→            <div className="text-slate-400 text-sm">No questions match.</div>
+   803→          </GlassCard>
+   804→        )}
+   805→      </div>
+   806→
+   807→      {(editing || creating) && (
+   808→        <QuestionModal
+   809→          initial={editing}
+   810→          categories={state.categories}
+   811→          onClose={() => { setEditing(null); setCreating(false) }}
+   812→          onSave={save}
+   813→        />
+   814→      )}
+   815→    </div>
+   816→  )
+   817→}
+   818→
+   819→function QuestionModal({ initial, categories, onClose, onSave }: {
+   820→  initial: Question | null
+   821→  categories: Category[]
+   822→  onClose: () => void
+   823→  onSave: (data: any, id?: string) => void
+   824→}) {
+   825→  const [categoryId, setCategoryId] = useState(initial?.categoryId || categories[0]?.id || '')
+   826→  const [text, setText] = useState(initial?.text || '')
+   827→  const [tagalog, setTagalog] = useState(initial?.tagalog || '')
+   828→  const [questionType, setQuestionType] = useState<QuestionType>(initial?.questionType || 'text')
+   829→  const [imageUrl, setImageUrl] = useState(initial?.imageUrl || '')
+   830→  const [answerText, setAnswerText] = useState(initial?.answerText || '')
+   831→  const [explanation, setExplanation] = useState(initial?.explanation || '')
+   832→  const [options, setOptions] = useState<string[]>(initial ? initial.options.map(o => o.text) : ['', '', '', ''])
+   833→  const [correctAnswer, setCorrectAnswer] = useState(initial?.correctAnswer ?? 0)
+   834→  const [points, setPoints] = useState(initial?.points ?? 25)
+   835→  const [difficulty, setDifficulty] = useState<'easy' | 'average' | 'difficult' | ''>(initial?.difficulty || '')
+   836→
+   837→  // Auto-set points when difficulty or question type changes.
+   838→  // Points matrix: easy=25/image=50, average=75/image=100, difficult=150, oral=200
+   839→  const handleTypeChange = (type: QuestionType) => {
+   840→    setQuestionType(type)
+   841→    if (type === 'oral') {
+   842→      setPoints(200)
+   843→      setDifficulty('')
+   844→    } else {
+   845→      // Re-derive points from the current difficulty
+   846→      if (difficulty === 'easy') setPoints(type === 'image' ? 50 : 25)
+   847→      else if (difficulty === 'average') setPoints(type === 'image' ? 100 : 75)
+   848→      else if (difficulty === 'difficult') setPoints(150)
+   849→      else setPoints(type === 'image' ? 50 : 25) // default to easy
+   850→    }
+   851→  }
+   852→
+   853→  const handleDifficultyChange = (d: 'easy' | 'average' | 'difficult') => {
+   854→    setDifficulty(d)
+   855→    // Auto-set points based on difficulty + question type
+   856→    if (questionType === 'oral') {
+   857→      setPoints(200)
+   858→    } else if (questionType === 'image') {
+   859→      setPoints(d === 'easy' ? 50 : d === 'average' ? 100 : 150)
+   860→    } else {
+   861→      setPoints(d === 'easy' ? 25 : d === 'average' ? 75 : 150)
+   862→    }
+   863→  }
+   864→
+   865→  const typeOptions: { type: QuestionType; label: string; icon: any; hint: string }[] = [
+   866→    { type: 'text', label: 'Text (MC)', icon: Type, hint: 'Standard multiple choice' },
+   867→    { type: 'image', label: 'Image ID', icon: ImageIcon, hint: 'Image identification with MC' },
+   868→    { type: 'oral', label: 'Oral', icon: Mic, hint: 'No MC — final round answer' },
+   869→  ]
+   870→
+   871→  const isOral = questionType === 'oral'
+   872→  const isImage = questionType === 'image'
+   873→
+   874→  return (
+   875→    <ModalShell
+   876→      title={initial ? 'Edit Question' : 'New Question'}
+   877→      icon={FileQuestion}
+   878→      onClose={onClose}
+   879→      onSave={() => onSave({
+   880→        categoryId, text, tagalog, questionType, imageUrl, answerText, explanation,
+   881→        options, correctAnswer, points, difficulty: difficulty || undefined,
+   882→      }, initial?.id)}
+   883→      saveLabel={initial ? 'Save Changes' : 'Create Question'}
+   884→      wide
+   885→    >
+   886→      <div className="grid grid-cols-2 gap-3">
+   887→        <div>
+   888→          <FieldLabel>Category</FieldLabel>
+   889→          <PremiumSelect value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+   890→            {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+   891→          </PremiumSelect>
+   892→        </div>
+   893→        <div>
+   894→          <FieldLabel>Difficulty</FieldLabel>
+   895→          <PremiumSelect
+   896→            value={difficulty}
+   897→            onChange={(e) => handleDifficultyChange(e.target.value as 'easy' | 'average' | 'difficult')}
+   898→            disabled={isOral}
+   899→          >
+   900→            <option value="">— Select —</option>
+   901→            <option value="easy">Easy (Round 1)</option>
+   902→            <option value="average">Average (Round 2)</option>
+   903→            <option value="difficult">Difficult (Round 3)</option>
+   904→          </PremiumSelect>
+   905→        </div>
+   906→      </div>
+   907→
+   908→      {/* Points (auto-set from difficulty + type, but still editable) */}
+   909→      <div>
+   910→        <FieldLabel>Points (auto-set from difficulty)</FieldLabel>
+   911→        <PremiumSelect value={points} onChange={(e) => setPoints(parseInt(e.target.value))}>
+   912→          {POINT_PRESETS.map(p => <option key={p} value={p}>{p} pts</option>)}
+   913→        </PremiumSelect>
+   914→      </div>
+   915→
+   916→      {/* Question type selector — segmented control */}
+   917→      <div>
+   918→        <FieldLabel>Question Type</FieldLabel>
+   919→        <div className="grid grid-cols-3 gap-2 animate-fade-in">
+   920→          {typeOptions.map(({ type, label, icon: Icon, hint }) => {
+   921→            const isActive = questionType === type
+   922→            return (
+   923→              <button
+   924→                key={type}
+   925→                type="button"
+   926→                onClick={() => { sound.click(); handleTypeChange(type) }}
+   927→                title={hint}
+   928→                className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 ${isActive
+   929→                  ? 'qb-grad-blue text-white shadow-lg shadow-blue-500/25'
+   930→                  : 'qb-bg-elevated text-qb-fg-soft border qb-border-default hover:border-blue-400/40 hover:text-white'
+   931→                }`}
+   932→                style={isActive ? { border: '1px solid transparent' } : undefined}
+   933→              >
+   934→                <Icon className="w-4 h-4" />
+   935→                {label}
+   936→              </button>
+   937→            )
+   938→          })}
+   939→        </div>
+   940→      </div>
+   941→
+   942→      <FieldLabel>Question</FieldLabel>
+   943→      <PremiumTextarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="Type the question text…" />
+   944→
+   945→      <FieldLabel>Tagalog (optional)</FieldLabel>
+   946→      <PremiumTextarea value={tagalog} onChange={(e) => setTagalog(e.target.value)} rows={2} placeholder="Optional Tagalog translation shown below the English question on the Audience Display" />
+   947→
+   948→      {/* Image URL — only for image identification questions */}
+   949→      {isImage && (
+   950→        <div className="animate-fade-in">
+   951→          <FieldLabel>Image URL</FieldLabel>
+   952→          <PremiumInput
+   953→            value={imageUrl}
+   954→            onChange={(e) => setImageUrl(e.target.value)}
+   955→            placeholder="https://example.com/image.jpg"
+   956→          />
+   957→          {imageUrl && (
+   958→            <div className="mt-2 rounded-lg overflow-hidden qb-bg-card border qb-border-default p-2 flex items-center justify-center">
+   959→              <img
+   960→                src={imageUrl}
+   961→                alt="Preview"
+   962→                className="max-h-32 object-contain"
+   963→                onError={(e) => {
+   964→                  (e.target as HTMLImageElement).style.display = 'none'
+   965→                }}
+   966→              />
+   967→            </div>
+   968→          )}
+   969→        </div>
+   970→      )}
+   971→
+   972→      {/* Oral question — answer text instead of MC options */}
+   973→      {isOral ? (
+   974→        <div className="animate-fade-in">
+   975→          <FieldLabel>Correct Answer (for moderator reference)</FieldLabel>
+   976→          <PremiumTextarea
+   977→            value={answerText}
+   978→            onChange={(e) => setAnswerText(e.target.value)}
+   979→            rows={3}
+   980→            placeholder="The correct answer text for oral questions..."
+   981→          />
+   982→          <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-1.5">
+   983→            <Info className="w-3 h-3" />
+   984→            Oral questions skip the multiple-choice grid — the moderator judges the spoken answer.
+   985→          </div>
+   986→        </div>
+   987→      ) : (
+   988→        <>
+   989→          <FieldLabel>Options · tap letter to mark correct</FieldLabel>
+   990→          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 animate-fade-in">
+   991→            {options.map((opt, i) => {
+   992→              const isCorrect = correctAnswer === i
+   993→              return (
+   994→                <div key={i} className="flex gap-2">
+   995→                  <button
+   996→                    onClick={() => setCorrectAnswer(i)}
+   997→                    type="button"
+   998→                    className="w-10 h-10 rounded-lg font-display font-bold text-sm flex-shrink-0 flex items-center justify-center transition-all"
+   999→                    style={{
+  1000→                      background: isCorrect ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.04)',
+  1001→                      border: `1px solid ${isCorrect ? 'rgba(16, 185, 129, 0.6)' : 'var(--qb-border)'}`,
+  1002→                      color: isCorrect ? 'var(--qb-green)' : 'var(--qb-muted)',
+  1003→                      boxShadow: isCorrect ? '0 0 14px rgba(16, 185, 129, 0.3)' : 'none',
+  1004→                    }}
+  1005→                  >
+  1006→                    {isCorrect ? <Check className="w-4 h-4" /> : OPTION_LETTERS[i]}
+  1007→                  </button>
+  1008→                  <input
+  1009→                    value={opt}
+  1010→                    onChange={(e) => setOptions(opts => opts.map((o, idx) => idx === i ? e.target.value : o))}
+  1011→                    placeholder={`Option ${OPTION_LETTERS[i]}`}
+  1012→                    className="flex-1 px-3 py-2 rounded-xl qb-bg-card border qb-border-default text-sm text-white placeholder:text-slate-500 focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none transition-all"
+  1013→                  />
+  1014→                </div>
+  1015→              )
+  1016→            })}
+  1017→          </div>
+  1018→          <div className="text-xs text-slate-500 flex items-center gap-1.5">
+  1019→            <Info className="w-3 h-3" />
+  1020→            The highlighted letter marks the correct answer.
+  1021→          </div>
+  1022→        </>
+  1023→      )}
+  1024→
+  1025→      {/* Explanation — shown for all question types */}
+  1026→      <div className="animate-fade-in">
+  1027→        <FieldLabel>
+  1028→          <span className="inline-flex items-center gap-1.5">
+  1029→            <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
+  1030→            Explanation (optional)
+  1031→          </span>
+  1032→        </FieldLabel>
+  1033→        <PremiumTextarea
+  1034→          value={explanation}
+  1035→          onChange={(e) => setExplanation(e.target.value)}
+  1036→          rows={2}
+  1037→          placeholder="Short explanation shown after the answer is revealed, to reinforce DRRM concepts."
+  1038→        />
+  1039→      </div>
+  1040→    </ModalShell>
+  1041→  )
+  1042→}
+  1043→
+  1044→/* ============================================================
+  1045→   PARTICIPANT EXTRAS — localStorage persistence for school + photo
+  1046→   The current Prisma schema doesn't (yet) have `school` / `photoDataUrl`
+  1047→   columns, so the API silently ignores those fields. We persist them
+  1048→   client-side keyed by participant name so they survive page reloads
+  1049→   within a browser session. Forward-compatible: once the schema gains
+  1050→   these columns, the API will accept the body fields directly.
+  1051→   ============================================================ */
+  1052→const PARTICIPANT_EXTRA_KEY = 'quizbee_participant_extra'
+  1053→
+  1054→function getParticipantExtra(name: string): { school?: string; photoDataUrl?: string } {
+  1055→  if (typeof window === 'undefined') return {}
+  1056→  try {
+  1057→    const raw = localStorage.getItem(PARTICIPANT_EXTRA_KEY)
+  1058→    if (!raw) return {}
+  1059→    const map = JSON.parse(raw)
+  1060→    return map[name] || {}
+  1061→  } catch { return {} }
+  1062→}
+  1063→
+  1064→function setParticipantExtra(name: string, extra: { school?: string; photoDataUrl?: string }) {
+  1065→  if (typeof window === 'undefined') return
+  1066→  try {
+  1067→    const raw = localStorage.getItem(PARTICIPANT_EXTRA_KEY) || '{}'
+  1068→    const map = JSON.parse(raw)
+  1069→    map[name] = { ...map[name], ...extra }
+  1070→    localStorage.setItem(PARTICIPANT_EXTRA_KEY, JSON.stringify(map))
+  1071→  } catch {}
+  1072→}
+  1073→
+  1074→type SortKey = 'name' | 'score' | 'order'
+  1075→type SortDir = 'asc' | 'desc'
+  1076→
+  1077→/* ============================================================
+  1078→   PARTICIPANTS TAB
+  1079→   ============================================================ */
+  1080→function ParticipantsTab({ notify }: { notify: (m: string, t?: any) => void }) {
+  1081→  const { state, emit: rawEmit } = useQuizState()
+  1082→  const emit = makeEmit(rawEmit)
+  1083→  const [editing, setEditing] = useState<Participant | null>(null)
+  1084→  const [creating, setCreating] = useState(false)
+  1085→  const [showImport, setShowImport] = useState(false)
+  1086→  const [filter, setFilter] = useState('')
+  1087→  const [sortKey, setSortKey] = useState<SortKey>('order')
+  1088→  const [sortDir, setSortDir] = useState<SortDir>('asc')
+  1089→
+  1090→  const medalColors = ['#F59E0B', '#CBD5E1', '#D97706']
+  1091→
+  1092→  const filteredSorted = useMemo(() => {
+  1093→    const q = filter.toLowerCase()
+  1094→    const list = state.participants.filter((p: Participant) => {
+  1095→      if (!filter) return true
+  1096→      const extra = getParticipantExtra(p.name)
+  1097→      const school = (extra.school || p.school || '').toLowerCase()
+  1098→      return (
+  1099→        p.name.toLowerCase().includes(q) ||
+
+[showing lines 500-1099 of 3059; use offset=1100 with limit to continue reading]

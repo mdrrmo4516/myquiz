@@ -1,0 +1,718 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import {
+  Eye, Play, Pause, Square, CheckCircle2, Eraser, Search, Layers,
+  Trophy, Crown, Zap, Clock, Tv, Radio,
+  Image as ImageIcon, Mic, Lightbulb,
+} from 'lucide-react'
+import { useQuizState } from '@/lib/use-quiz-state'
+import { makeEmit } from '@/lib/emit-compat'
+import { sound, useTimerBeeps } from '@/lib/sound'
+import { OPTION_LETTERS, groupBySchool } from '@/lib/types'
+import type { Question } from '@/lib/types'
+import { ExitButton, PremiumButton, Badge, ToggleSwitch, ConnectionBadge } from './shared'
+
+const TIMER_OPTIONS = [10, 15, 20, 30, 45, 60, 90, 120]
+
+export function HostPanel({ onExit }: { onExit: () => void }) {
+  const { state, connected, reconnecting, lastConnected, emit: rawEmit } = useQuizState()
+  const emit = makeEmit(rawEmit)
+  const [search, setSearch] = useState('')
+  // Default timer from settings, falls back to 30s
+  const [timerDur, setTimerDur] = useState(() => state.settings?.defaultTimeLimit || 30)
+  const [selectedQuestion, setSelectedQuestion] = useState<Question | null>(null)
+
+  // ── Round definitions ──
+  // Round 1 = Easy (25pts text, 50pts image)
+  // Round 2 = Average (75pts text, 100pts image)
+  // Round 3 = Difficult (150pts text)
+  // Round 4 = Final / Oral (200pts oral)
+  // Round 5 = Clincher / Tie-Breaker (150pts difficult) — only shown when
+  //           clincherEnabled is on OR a tie has been detected at the top.
+  const ROUNDS = [
+    { num: 1, name: 'Round 1', subtitle: 'Easy', color: '#10B981', pointRange: [25, 50] as const },
+    { num: 2, name: 'Round 2', subtitle: 'Average', color: '#F59E0B', pointRange: [75, 100] as const },
+    { num: 3, name: 'Round 3', subtitle: 'Difficult', color: '#EF4444', pointRange: [150, 150] as const },
+    { num: 4, name: 'Final Round', subtitle: 'Oral', color: '#8B5CF6', pointRange: [200, 200] as const },
+    { num: 5, name: 'Clincher', subtitle: 'Tie-Breaker', color: '#EC4899', pointRange: [150, 150] as const },
+  ]
+
+  // Detect a tie for 1st place (2+ schools sharing the top score > 0).
+  // When a tie exists, the clincher round becomes available even if the
+  // admin disabled it, so the host can always break a tie.
+  const schoolScores = useMemo(() => {
+    const map: Record<string, number> = {}
+    state.participants.forEach(p => {
+      const key = p.team || p.school || p.name
+      map[key] = p.score
+    })
+    const scores = Object.values(map).sort((a, b) => b - a)
+    return scores
+  }, [state.participants])
+  const hasTie = schoolScores.length >= 2 && schoolScores[0] > 0 && schoolScores[0] === schoolScores[1]
+  const clincherAvailable = !!state.settings?.clincherEnabled || hasTie
+
+  // The active round is driven by state.round (synced across all panels).
+  // The host can switch rounds using the round selector buttons.
+  const activeRound = Math.max(1, Math.min(clincherAvailable ? 5 : 4, state.round))
+  const currentRoundDef = ROUNDS[activeRound - 1]
+
+  // When a question is selected, auto-set the timer based on its difficulty
+  // (uses the per-difficulty timer presets from App Settings)
+  const getTimerForQuestion = (q: Question | null): number => {
+    if (!q) return state.settings?.defaultTimeLimit || 30
+    const s = state.settings
+    if (q.questionType === 'image') return s?.timerEasy || 30
+    if (q.difficulty === 'easy') return s?.timerEasy || 30
+    if (q.difficulty === 'average') return s?.timerAverage || 45
+    if (q.difficulty === 'difficult') return s?.timerDifficult || 60
+    return s?.defaultTimeLimit || 30
+  }
+
+  // ── Filter questions by the active round ──
+  // Each round shows only the questions whose points fall within that
+  // round's point range. This automatically groups:
+  //   Round 1 → 25pt (easy text) + 50pt (easy image)
+  //   Round 2 → 75pt (avg text) + 100pt (avg image)
+  //   Round 3 → 150pt (difficult text)
+  //   Final   → 200pt (oral)
+  const filteredQuestions = useMemo(() => {
+    let qs = state.questions.filter(q =>
+      q.points >= currentRoundDef.pointRange[0] && q.points <= currentRoundDef.pointRange[1]
+    )
+    if (search.trim()) {
+      const s = search.trim().toLowerCase()
+      qs = qs.filter(q => q.text.toLowerCase().includes(s))
+    }
+    return qs
+  }, [state.questions, currentRoundDef, search])
+
+  const liveQ = state.currentQuestion
+  const isSelectedLive = !!liveQ && !!selectedQuestion && liveQ.id === selectedQuestion.id
+
+  // Round progress: count asked vs remaining in the current round
+  const roundQuestions = state.questions.filter(q =>
+    q.points >= currentRoundDef.pointRange[0] && q.points <= currentRoundDef.pointRange[1]
+  )
+  const askedCount = roundQuestions.filter(q => q.used).length
+  const remainingCount = roundQuestions.length - askedCount
+
+  // FEATURE 2 — Play countdown beeps on the host's laptop so they can hear them too
+  const enableSound = state.settings?.enableSoundEffects ?? true
+  useTimerBeeps(state.timerRemaining, state.timerRunning, enableSound)
+
+  return (
+    <div className="h-screen flex flex-col relative">
+      {/* Ambient mesh */}
+      <div className="absolute inset-0 qb-mesh-bg opacity-50 pointer-events-none" />
+
+      <Header
+        connected={connected}
+        reconnecting={reconnecting}
+        lastConnected={lastConnected}
+        round={state.round}
+        timerDur={timerDur}
+        onTimerDur={setTimerDur}
+        onExit={onExit}
+      />
+
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[320px_1fr_340px] overflow-hidden relative z-10">
+        {/* Left: question bank */}
+        <aside className="qb-glass-strong border-r qb-border-default overflow-y-auto p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-blue-400" />
+              <span className="font-display font-bold text-sm text-white">Question Bank</span>
+            </div>
+            <Badge variant="blue" size="xs">{filteredQuestions.length}</Badge>
+          </div>
+
+          {/* Round selector — activates a round and filters questions */}
+          <div>
+            <div className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold mb-2">Select Round</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {ROUNDS.filter(r => r.num < 5 || clincherAvailable).map(r => {
+                const isActive = activeRound === r.num
+                const count = state.questions.filter(q =>
+                  q.points >= r.pointRange[0] && q.points <= r.pointRange[1]
+                ).length
+                return (
+                  <button
+                    key={r.num}
+                    onClick={() => { sound.click(); emit.setRound(r.num) }}
+                    className="px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-200 text-left"
+                    style={{
+                      borderWidth: '1px',
+                      borderStyle: 'solid',
+                      borderColor: isActive ? r.color : 'rgba(148, 163, 184, 0.12)',
+                      color: isActive ? r.color : '#94A3B8',
+                      background: isActive ? `${r.color}1A` : 'transparent',
+                      boxShadow: isActive ? `0 0 12px ${r.color}30` : 'none',
+                    }}
+                  >
+                    <div className="font-bold leading-tight">{r.name}</div>
+                    <div className="text-[9px] opacity-70 mt-0.5">{r.subtitle} · {count} Q</div>
+                  </button>
+                )
+              })}
+            </div>
+            {hasTie && (
+              <div
+                className="px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2 animate-fade-in"
+                style={{
+                  background: 'rgba(236, 72, 153, 0.1)',
+                  border: '1px solid rgba(236, 72, 153, 0.4)',
+                  color: '#EC4899',
+                }}
+              >
+                <Trophy className="w-3.5 h-3.5 flex-shrink-0" />
+                Tie detected — switch to the Clincher round to break it.
+              </div>
+            )}
+          </div>
+
+          {/* Current round header */}
+          <div
+            className="px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2"
+            style={{
+              background: `${currentRoundDef.color}10`,
+              border: `1px solid ${currentRoundDef.color}30`,
+              color: currentRoundDef.color,
+            }}
+          >
+            <span className="w-2 h-2 rounded-full" style={{ background: currentRoundDef.color }} />
+            {currentRoundDef.name} — {currentRoundDef.subtitle}
+            <span className="ml-auto text-slate-500">{currentRoundDef.pointRange[0]}{currentRoundDef.pointRange[0] !== currentRoundDef.pointRange[1] ? `-${currentRoundDef.pointRange[1]}` : ''} pts</span>
+          </div>
+
+          {/* Round progress bar */}
+          <div className="flex items-center gap-2 text-[10px] text-slate-500">
+            <span className="text-emerald-400 font-semibold">{askedCount} asked</span>
+            <div className="flex-1 h-1.5 rounded-full bg-slate-700/50 overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${roundQuestions.length > 0 ? (askedCount / roundQuestions.length) * 100 : 0}%`,
+                  background: currentRoundDef.color,
+                }}
+              />
+            </div>
+            <span className="text-slate-400 font-semibold">{remainingCount} left</span>
+          </div>
+
+          {/* Search */}
+          <div className="relative group">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 transition-colors group-focus-within:text-blue-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search questions…"
+              className="w-full pl-10 pr-3 py-2.5 rounded-xl qb-bg-card border qb-border-default text-sm text-white placeholder:text-slate-500 transition-all duration-200 focus:border-blue-400/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
+            />
+          </div>
+
+          {/* List */}
+          <div className="space-y-2">
+            {filteredQuestions.map((q, i) => {
+              const isSelected = selectedQuestion?.id === q.id
+              const isLive = liveQ?.id === q.id
+              const isUsed = q.used
+              return (
+                <button
+                  key={q.id}
+                  onClick={() => { sound.click(); setSelectedQuestion(q); setTimerDur(getTimerForQuestion(q)) }}
+                  className={`w-full text-left p-3.5 rounded-xl transition-all duration-200 animate-fade-in ${isUsed && !isLive ? 'opacity-50' : ''} group`}
+                  style={{
+                    animationDelay: `${i * 30}ms`,
+                    border: `1px solid ${isSelected ? '#3B82F6' : isUsed ? 'rgba(16, 185, 129, 0.2)' : 'rgba(148, 163, 184, 0.1)'}`,
+                    background: isSelected
+                      ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(34, 211, 238, 0.06))'
+                      : isUsed
+                      ? 'rgba(16, 185, 129, 0.04)'
+                      : 'rgba(15, 23, 42, 0.6)',
+                    boxShadow: isSelected ? '0 4px 20px rgba(59, 130, 246, 0.15)' : 'none',
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!isSelected) e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.4)'
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!isSelected) e.currentTarget.style.borderColor = isUsed ? 'rgba(16, 185, 129, 0.2)' : 'rgba(148, 163, 184, 0.1)'
+                  }}
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span
+                      className="text-[10px] font-bold uppercase tracking-wider"
+                      style={{ color: q.categoryColor }}
+                    >
+                      {q.categoryName}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {/* ASKED badge — shown for used questions */}
+                      {isUsed && !isLive && (
+                        <span
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold"
+                          style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#34D399' }}
+                        >
+                          <CheckCircle2 className="w-2.5 h-2.5" /> ASKED
+                        </span>
+                      )}
+                      {/* LIVE badge — shown for the currently displayed question */}
+                      {isLive && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold text-emerald-300" style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                          <Radio className="w-2.5 h-2.5" /> LIVE
+                        </span>
+                      )}
+                      {q.questionType === 'image' && (
+                        <span
+                          className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold"
+                          style={{ background: 'rgba(34, 211, 238, 0.15)', border: '1px solid rgba(34, 211, 238, 0.35)', color: '#22D3EE' }}
+                          title="Image identification"
+                        >
+                          IMG
+                        </span>
+                      )}
+                      {q.questionType === 'oral' && (
+                        <span
+                          className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold"
+                          style={{ background: 'rgba(139, 92, 246, 0.15)', border: '1px solid rgba(139, 92, 246, 0.35)', color: '#A78BFA' }}
+                          title="Oral question"
+                        >
+                          ORAL
+                        </span>
+                      )}
+                      <span className="text-[10px] text-slate-500 font-semibold">{q.points}pt</span>
+                    </div>
+                  </div>
+                  <div className={`text-xs leading-snug font-medium line-clamp-2 ${isUsed && !isLive ? 'text-slate-500 line-through' : 'text-slate-200'}`}>{q.text}</div>
+                </button>
+              )
+            })}
+            {filteredQuestions.length === 0 && (
+              <div className="text-center py-12">
+                <Layers className="w-10 h-10 mx-auto mb-3 text-slate-700" />
+                <p className="text-sm text-slate-500">No questions match.</p>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Center: active question */}
+        <main className="overflow-y-auto p-6 flex flex-col gap-5">
+          {!selectedQuestion ? (
+            <EmptyActive />
+          ) : (
+            <>
+              {/* Preview vs Live status banner */}
+              <div
+                className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-xs font-semibold animate-fade-in"
+                style={{
+                  background: isSelectedLive ? 'rgba(16, 185, 129, 0.1)' : 'rgba(59, 130, 246, 0.08)',
+                  border: `1px solid ${isSelectedLive ? 'rgba(16, 185, 129, 0.3)' : 'rgba(59, 130, 246, 0.3)'}`,
+                  color: isSelectedLive ? '#34D399' : '#60A5FA',
+                }}
+              >
+                {isSelectedLive ? (
+                  <>
+                    <Radio className="w-4 h-4 animate-pulse" />
+                    <span className="uppercase tracking-wider">Live on Audience Display</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-4 h-4" />
+                    <span>Preview only — click "Show Question" to broadcast to the Audience Screen</span>
+                  </>
+                )}
+              </div>
+
+              <ActiveQuestion q={selectedQuestion} answerRevealed={state.answerRevealed} />
+
+              {/* Controls */}
+              <div className="flex flex-wrap gap-2.5">
+                <PremiumButton
+                  variant={isSelectedLive ? 'secondary' : 'primary'}
+                  icon={Eye}
+                  onClick={() => { sound.whoosh(); emit.showQuestion(selectedQuestion) }}
+                >
+                  {isSelectedLive ? 'Re-show Question' : 'Show Question'}
+                </PremiumButton>
+                <PremiumButton variant="cyan" icon={Play} onClick={() => { sound.tick(); emit.startTimer(timerDur) }}>
+                  Start Timer
+                </PremiumButton>
+                <PremiumButton variant="secondary" icon={Pause} onClick={() => emit.pauseTimer()}>Pause</PremiumButton>
+                <PremiumButton variant="secondary" icon={Square} onClick={() => emit.stopTimer()}>Stop</PremiumButton>
+                <PremiumButton variant="success" icon={CheckCircle2} onClick={() => emit.revealAnswer()}>
+                  Reveal Answer
+                </PremiumButton>
+                <PremiumButton variant="ghost" icon={Eraser} onClick={() => emit.clearDisplay()}>Clear</PremiumButton>
+              </div>
+
+              {/* Timer status */}
+              <div className="flex items-center gap-3 px-5 py-4 rounded-2xl qb-glass">
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center"
+                  style={{
+                    background: state.timerRunning ? 'rgba(59, 130, 246, 0.15)' : 'rgba(148, 163, 184, 0.08)',
+                    border: `1px solid ${state.timerRunning ? 'rgba(59, 130, 246, 0.3)' : 'rgba(148, 163, 184, 0.15)'}`,
+                  }}
+                >
+                  <Clock className="w-5 h-5" style={{ color: state.timerRunning ? '#60A5FA' : '#64748B' }} />
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">Timer</div>
+                  <div className="flex items-baseline gap-2">
+                    <span
+                      className="font-display font-black text-2xl"
+                      style={{ color: state.timerRunning ? '#60A5FA' : 'var(--qb-muted)' }}
+                    >
+                      {state.timerRemaining}s
+                    </span>
+                    <span className="text-xs text-slate-500">/ {state.timerDuration}s</span>
+                  </div>
+                </div>
+                <div className="flex-1" />
+                {state.timerRunning ? (
+                  <Badge variant="blue" dot pulse>Running</Badge>
+                ) : state.timerRemaining > 0 ? (
+                  <Badge variant="amber">Paused</Badge>
+                ) : (
+                  <Badge variant="slate">Idle</Badge>
+                )}
+              </div>
+
+              {/* Quick round/scoreboard actions */}
+              <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t qb-border-default">
+                <ToggleSwitch
+                  checked={state.displayMode === 'scoreboard'}
+                  onChange={(v) => {
+                    if (v) emit.showScoreboard()
+                    else emit.showIdle()
+                  }}
+                  label="Scoreboard"
+                  icon={Trophy}
+                  activeColor="amber"
+                />
+                <ToggleSwitch
+                  checked={state.displayMode === 'winner'}
+                  onChange={(v) => {
+                    if (v) {
+                      const winner = [...state.participants].sort((a, b) => b.score - a.score)[0]
+                      if (winner) emit.declareWinner(winner)
+                    } else {
+                      emit.showIdle()
+                    }
+                  }}
+                  label="Declare Winner"
+                  icon={Crown}
+                  activeColor="purple"
+                />
+                <PremiumButton variant="ghost" icon={Tv} onClick={() => emit.showIdle()}>Back to Idle</PremiumButton>
+              </div>
+            </>
+          )}
+        </main>
+
+        {/* Right: school standings */}
+        <aside className="qb-glass-strong border-l qb-border-default overflow-y-auto p-5 flex flex-col">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-amber-400" />
+              <span className="font-display font-bold text-sm text-white">School Standings</span>
+            </div>
+            <Badge variant="amber" size="xs">{groupBySchool(state.participants).length}</Badge>
+          </div>
+          <div className="space-y-2 flex-1">
+            {groupBySchool(state.participants).map((s, i) => {
+              const medalColor = i === 0 ? '#F59E0B' : i === 1 ? '#CBD5E1' : i === 2 ? '#D97706' : null
+              return (
+                <div
+                  key={s.schoolName}
+                  className="p-3 rounded-xl border transition-all duration-300 animate-fade-in"
+                  style={{
+                    borderColor: medalColor ? `${medalColor}40` : 'rgba(148, 163, 184, 0.1)',
+                    background: 'rgba(15, 23, 42, 0.6)',
+                  }}
+                >
+                  <div className="flex items-center gap-2.5 mb-1.5">
+                    <span
+                      className="font-display font-bold text-sm w-6 text-center"
+                      style={{ color: medalColor || 'var(--qb-muted)' }}
+                    >
+                      {i + 1}
+                    </span>
+                    <div className="w-2.5 h-2.5 rounded-full" style={{ background: s.color, boxShadow: `0 0 8px ${s.color}80` }} />
+                    <span className="text-sm font-semibold flex-1 truncate text-slate-100">{s.schoolName}</span>
+                  </div>
+                  <div className="flex items-center justify-between pl-8">
+                    <span className="text-[9px] text-slate-500 truncate">{s.students.map(st => st.name).join(', ')}</span>
+                    <span className="font-display font-black text-lg flex-shrink-0 ml-2" style={{ color: s.color }}>{s.score}</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Scoreboard + Declare Winner toggles (same as Moderator) */}
+          <div className="pt-3 mt-3 border-t qb-border-default space-y-2">
+            <ToggleSwitch
+              checked={state.displayMode === 'scoreboard'}
+              onChange={(v) => { if (v) emit.showScoreboard(); else emit.showIdle() }}
+              label="Scoreboard"
+              icon={Trophy}
+              activeColor="amber"
+              size="sm"
+            />
+            <ToggleSwitch
+              checked={state.displayMode === 'winner'}
+              onChange={(v) => {
+                if (v) {
+                  const schools = groupBySchool(state.participants)
+                  if (schools[0]) emit.declareWinner(schools[0].students[0])
+                } else {
+                  emit.showIdle()
+                }
+              }}
+              label="Declare Winner"
+              icon={Crown}
+              activeColor="purple"
+              size="sm"
+            />
+          </div>
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+/* ============================================================
+   HEADER — floating top navigation
+   ============================================================ */
+function Header({
+  connected, reconnecting, lastConnected, round, timerDur, onTimerDur, onExit,
+}: {
+  connected: boolean
+  reconnecting?: boolean
+  lastConnected?: Date | null
+  round: number
+  timerDur: number
+  onTimerDur: (n: number) => void
+  onExit: () => void
+}) {
+  return (
+    <header className="qb-glass-strong border-b qb-border-default px-5 py-3 flex items-center gap-4 flex-shrink-0 relative z-20">
+      <ExitButton onExit={onExit} />
+      <div className="flex items-center gap-2.5">
+        <div className="w-8 h-8 rounded-xl qb-grad-blue flex items-center justify-center shadow-lg shadow-blue-500/25">
+          <Zap className="w-4 h-4 text-white" />
+        </div>
+        <div>
+          <div className="font-display font-bold text-sm text-white leading-tight">Host Panel</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-widest">Game Control</div>
+        </div>
+      </div>
+      <div className="h-8 w-px bg-slate-700/50 mx-1" />
+      <Badge variant="blue" size="sm" dot>
+        <Layers className="w-3 h-3" /> Round {round}
+      </Badge>
+      <div className="flex-1" />
+      <div className="hidden md:flex items-center gap-2 text-xs">
+        <span className="text-slate-500 font-medium">Timer:</span>
+        <select
+          value={timerDur}
+          onChange={(e) => onTimerDur(parseInt(e.target.value))}
+          className="px-3 py-1.5 rounded-lg qb-bg-card border qb-border-default text-xs font-semibold text-white cursor-pointer hover:border-blue-400/40 transition-colors focus:outline-none focus:border-blue-400/50"
+        >
+          {TIMER_OPTIONS.map(t => <option key={t} value={t}>{t}s</option>)}
+        </select>
+      </div>
+      <div className="h-8 w-px bg-slate-700/50 mx-1 hidden md:block" />
+      <ConnectionBadge connected={connected} reconnecting={reconnecting} lastConnected={lastConnected} />
+    </header>
+  )
+}
+
+function EmptyActive() {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center text-center py-20 animate-fade-in">
+      <div className="w-20 h-20 rounded-3xl qb-glass flex items-center justify-center mb-5">
+        <Eye className="w-10 h-10 text-slate-600" />
+      </div>
+      <p className="text-lg font-bold text-white mb-1.5">Select a question from the bank</p>
+      <p className="text-sm text-slate-400 max-w-sm">
+        Click any question to preview it here. Then use "Show Question" to broadcast it to the Audience Screen.
+      </p>
+    </div>
+  )
+}
+
+function ActiveQuestion({ q, answerRevealed }: { q: Question; answerRevealed: boolean }) {
+  const isOral = q.questionType === 'oral'
+  const isImage = q.questionType === 'image'
+
+  return (
+    <div className="qb-glass rounded-2xl p-5 animate-card-reveal relative overflow-hidden">
+      {/* Glow accent */}
+      <div
+        className="absolute -top-16 -right-16 w-48 h-48 rounded-full blur-3xl opacity-20"
+        style={{ background: q.categoryColor }}
+      />
+      <div className="relative">
+        <div className="flex items-center gap-3 mb-5 flex-wrap">
+          <span
+            className="px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-widest"
+            style={{
+              background: `${q.categoryColor}15`,
+              color: q.categoryColor,
+              border: `1px solid ${q.categoryColor}40`,
+            }}
+          >
+            {q.categoryName}
+          </span>
+          <Badge variant="amber" size="sm">{q.points} points</Badge>
+          {isImage && (
+            <Badge variant="cyan" size="sm">
+              <ImageIcon className="w-3 h-3" /> Image ID
+            </Badge>
+          )}
+          {isOral && (
+            <Badge variant="purple" size="sm">
+              <Mic className="w-3 h-3" /> Oral
+            </Badge>
+          )}
+        </div>
+        <h2 className="text-lg md:text-xl font-bold mb-1.5 text-white leading-snug">{q.text}</h2>
+        {q.tagalog && (
+          <div className="text-sm md:text-base italic text-slate-400 mb-4 mt-1">
+            <span className="font-semibold not-italic">Tagalog:</span> {q.tagalog}
+          </div>
+        )}
+
+        {/* Image preview for image identification questions */}
+        {isImage && q.imageUrl && (
+          <div className="mb-4 flex justify-center">
+            <img
+              src={q.imageUrl}
+              alt="Question"
+              className="rounded-xl max-h-44 object-contain"
+              style={{ border: '1px solid rgba(148, 163, 184, 0.15)' }}
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = 'none'
+              }}
+            />
+          </div>
+        )}
+
+        {isOral ? (
+          <div className="space-y-3">
+            {/* Oral question — show correct answer text after reveal */}
+            <div
+              className="p-4 rounded-xl"
+              style={{
+                background: answerRevealed ? 'rgba(16, 185, 129, 0.08)' : 'rgba(139, 92, 246, 0.06)',
+                border: `1px solid ${answerRevealed ? 'rgba(16, 185, 129, 0.3)' : 'rgba(139, 92, 246, 0.25)'}`,
+              }}
+            >
+              <div className="flex items-center gap-2 mb-1.5">
+                <Mic className="w-4 h-4 text-purple-300 flex-shrink-0" />
+                <span className="text-xs font-bold uppercase tracking-widest text-purple-300">
+                  {answerRevealed ? 'Correct Answer:' : '🎤 Oral Question — awaiting reveal'}
+                </span>
+              </div>
+              {answerRevealed ? (
+                <div className="text-base font-bold text-emerald-300">
+                  {q.answerText || <span className="italic text-slate-500 font-normal">No answer text provided</span>}
+                </div>
+              ) : (
+                <div className="text-sm text-slate-400">
+                  The correct answer will be shown here once revealed.
+                </div>
+              )}
+            </div>
+
+            {/* Explanation after reveal */}
+            {answerRevealed && q.explanation && (
+              <div
+                className="p-3.5 rounded-xl flex items-start gap-2.5 animate-fade-in"
+                style={{
+                  background: 'rgba(245, 158, 11, 0.06)',
+                  border: '1px solid rgba(245, 158, 11, 0.2)',
+                }}
+              >
+                <Lightbulb className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs text-amber-300 font-bold uppercase tracking-widest mb-0.5">Explanation:</div>
+                  <div className="text-sm text-amber-100/90">{q.explanation}</div>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mb-4">
+              {q.options.map((opt, i) => {
+                const isCorrect = i === q.correctAnswer
+                const revealed = answerRevealed && isCorrect
+                return (
+                  <div
+                    key={i}
+                    className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg border text-sm font-medium transition-all duration-300"
+                    style={{
+                      borderColor: revealed ? '#10B981' : 'rgba(148, 163, 184, 0.12)',
+                      background: revealed ? 'rgba(16, 185, 129, 0.08)' : 'rgba(15, 23, 42, 0.5)',
+                      boxShadow: revealed ? '0 0 24px rgba(16, 185, 129, 0.2)' : 'none',
+                    }}
+                  >
+                    <span
+                      className="w-8 h-8 rounded-lg flex items-center justify-center font-display font-bold text-xs"
+                      style={{
+                        background: revealed ? 'rgba(16, 185, 129, 0.15)' : 'rgba(148, 163, 184, 0.08)',
+                        color: revealed ? '#34D399' : '#94A3B8',
+                        border: `1px solid ${revealed ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.15)'}`,
+                      }}
+                    >
+                      {OPTION_LETTERS[i]}
+                    </span>
+                    <span className="flex-1 text-slate-100">{opt.text}</span>
+                    {isCorrect && answerRevealed && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                  </div>
+                )
+              })}
+            </div>
+            <div
+              className="p-4 rounded-xl"
+              style={{
+                background: 'rgba(16, 185, 129, 0.06)',
+                border: '1px solid rgba(16, 185, 129, 0.2)',
+              }}
+            >
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                <span className="text-xs text-emerald-300 font-bold uppercase tracking-widest">Correct Answer:</span>
+                <span className="text-sm font-bold text-emerald-300">
+                  {OPTION_LETTERS[q.correctAnswer]}: {q.options[q.correctAnswer]?.text}
+                </span>
+              </div>
+            </div>
+
+            {/* Explanation after reveal */}
+            {answerRevealed && q.explanation && (
+              <div
+                className="mt-3 p-3.5 rounded-xl flex items-start gap-2.5 animate-fade-in"
+                style={{
+                  background: 'rgba(245, 158, 11, 0.06)',
+                  border: '1px solid rgba(245, 158, 11, 0.2)',
+                }}
+              >
+                <Lightbulb className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs text-amber-300 font-bold uppercase tracking-widest mb-0.5">Explanation:</div>
+                  <div className="text-sm text-amber-100/90">{q.explanation}</div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
